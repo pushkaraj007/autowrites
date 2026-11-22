@@ -1951,12 +1951,3 @@ Return ONLY a fenced \`\`\`json block:
   };
 }
 
-  return {
-    problems: annotateRankAndPercentile(candidates),
-    groundedUsed: verifiedSources.length > 0,
-    verifiedSourceCount: verifiedSources.length,
-    modelUsed: gen.modelUsed,
-    ...(gen.fallbackNotice ? { fallbackNotice: gen.fallbackNotice } : {}),
-  };
-}
-
