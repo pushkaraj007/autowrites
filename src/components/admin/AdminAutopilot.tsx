@@ -467,7 +467,7 @@ export function AdminAutopilot({
       `Let's solve "${problem.title}". Analyze the core bottleneck, propose 2 concrete approaches using ${classified.suggestedLibraries.join(', ') || 'Python'}, and outline what we should benchmark first before we generate the full notebook.`,
     );
     setActiveView('lab');
-    setActiveStep('studio');
+    setActiveStep('brief');
 
     // Persist in background without blocking or wiping chat state if Firestore is offline
     void persistLab(fresh, true);
@@ -477,7 +477,7 @@ export function AdminAutopilot({
       })
       .catch(() => {});
 
-    notify('Lab opened in Split-View Studio — brainstorm first, then generate your working notebook with Hydrogen.', 'success');
+    notify('Lab session opened with Interview Defense Pack — review Brief, then proceed to Chat & Scoping.', 'success');
   };
 
   const handleStartCustomLab = async (params: {
@@ -537,7 +537,7 @@ export function AdminAutopilot({
     setActiveLab(fresh);
     setChatError(null);
     setActiveView('lab');
-    setActiveStep('studio');
+    setActiveStep('brief');
     setChatMode('brainstorm');
     setChatPromptSeed(
       `Let's solve "${params.title}". Propose 2 concrete architectures using ${mergedLibs.join(', ') || 'Python'}, edge cases to test, and what we should benchmark first.`,
@@ -641,7 +641,7 @@ export function AdminAutopilot({
       };
       activeLabRef.current = nextSession;
       setActiveLab(nextSession);
-      setActiveStep('studio');
+      setActiveStep('run');
       await persistLab(nextSession, true);
       void refreshWorkbenchStatus();
       notify(
@@ -833,8 +833,8 @@ export function AdminAutopilot({
         },
       ].slice(0, 25),
     }));
-    setActiveStep('studio');
-    notify(`Added "${suggested.title}" to Studio cells.`, 'success');
+    setActiveStep('run');
+    notify(`Added "${suggested.title}" to Code Cells.`, 'success');
   };
 
   const handleApplyDraftPatch = (messageId: string, patch: LabDraftPatch) => {
@@ -882,7 +882,7 @@ export function AdminAutopilot({
     setChatMode(mode);
     setChatPromptSeed(prompt);
     setActiveView('lab');
-    setActiveStep('studio');
+    setActiveStep('chat');
   };
 
   // =========================================================================

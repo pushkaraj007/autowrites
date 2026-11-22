@@ -141,8 +141,9 @@ interface LabWorkspaceViewProps {
 
 const STEP_ITEMS: Array<{ id: WorkspaceStep; num: string; label: string }> = [
   { id: 'brief', num: '1', label: 'Brief & Context' },
-  { id: 'studio', num: '2', label: 'Split-View Studio' },
-  { id: 'export', num: '3', label: 'Publish & Co-Edit' },
+  { id: 'chat', num: '2', label: 'Chat & Scoping' },
+  { id: 'run', num: '3', label: 'Code & Run' },
+  { id: 'export', num: '4', label: 'Publish & Co-Edit' },
 ];
 
 const TIER_LABELS: Record<LabExecutionTier, string> = {
@@ -191,8 +192,6 @@ export default function LabWorkspaceView({
   onAskCopilot,
   onNotify,
 }: LabWorkspaceViewProps) {
-  const isStudioActive = activeStep === 'studio' || activeStep === 'chat' || activeStep === 'run';
-  const [mobileStudioTab, setMobileStudioTab] = useState<'chat' | 'code'>('code');
 
   const defaultCommitMsg = useMemo(() => buildConventionalCommitMessage(session), [session]);
 
@@ -1910,13 +1909,13 @@ export default function LabWorkspaceView({
             )}
           </section>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-2">
             <button
               type="button"
-              onClick={() => onChangeStep('studio')}
-              className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2"
+              onClick={() => onChangeStep('chat')}
+              className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2 shadow-xs"
             >
-              <span>Next: 2. Split-View Studio</span>
+              <span>Next: 2. Chat &amp; Scoping</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1924,13 +1923,13 @@ export default function LabWorkspaceView({
       )}
 
       {/* ================================================================= */}
-      {/* STEP 2: SPLIT-VIEW STUDIO (Scoping Chat + Live Cells + Execution Lanes) */}
+      {/* STEP 2: CHAT & SCOPING (Full-Width High-Reasoning Scoping) */}
       {/* ================================================================= */}
-      {isStudioActive && (
+      {activeStep === 'chat' && (
         <div className="space-y-4 min-w-0">
           {/* Level-Up Sticky Proof Strip */}
           {Boolean(session.problemRef?.resumeBullet || session.problemRef?.interviewDefense) && (
-            <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+            <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
               <div className="flex items-center gap-2.5 flex-wrap min-w-0">
                 <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent-text)] font-semibold uppercase tracking-wider shrink-0">
                   <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -1965,7 +1964,7 @@ export default function LabWorkspaceView({
                   <button
                     type="button"
                     onClick={() => handleCopyResumeBullet(session.problemRef!.resumeBullet!)}
-                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--fg)] transition-colors shadow-sm"
+                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--fg)] transition-colors shadow-xs"
                     title="Copy verifiable resume bullet"
                   >
                     {copiedResumeBullet ? (
@@ -2068,74 +2067,124 @@ export default function LabWorkspaceView({
             </div>
           )}
 
-          {/* Mobile Tab Switcher (< lg only) */}
-          <div className="lg:hidden flex items-center border border-[var(--border)] bg-[var(--surface)] p-1 rounded-[6px] gap-1">
+          <LabChatbotPanel
+            session={session}
+            mode={chatMode}
+            onModeChange={onChatModeChange}
+            modelPreference={modelPreference}
+            onModelPreferenceChange={onModelPreferenceChange}
+            webSearchMode={webSearchMode}
+            onWebSearchModeChange={onWebSearchModeChange}
+            sending={chatSending}
+            chatError={chatError}
+            onRetryLastMessage={onRetryLastChat}
+            searchNotice={chatSearchNotice}
+            draftPromptSeed={chatPromptSeed}
+            onConsumePromptSeed={onConsumePromptSeed}
+            onSendMessage={onSendChat}
+            onAddSuggestedCell={(cell) => {
+              onAddSuggestedCell(cell);
+              onChangeStep('run');
+            }}
+            onApplyDraftPatch={(messageId, patch) => {
+              onApplyDraftPatch(messageId, patch);
+              onChangeStep('export');
+            }}
+            onRemoveSourceUrl={onRemoveSourceUrl}
+            onRemoveCitation={onRemoveCitation}
+            onClearHistory={onClearChatHistory}
+            onGenerateWorkingNotebook={async () => {
+              if (onGenerateWorkingNotebook) {
+                await onGenerateWorkingNotebook();
+                onChangeStep('run');
+              }
+            }}
+            generatingNotebook={generatingNotebook}
+          />
+
+          <div className="flex justify-between items-center pt-2">
             <button
               type="button"
-              onClick={() => setMobileStudioTab('chat')}
-              className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-[5px] font-sans text-[12.5px] font-medium transition-colors ${
-                mobileStudioTab === 'chat'
-                  ? 'bg-[var(--bg)] text-[var(--fg)] shadow-sm'
-                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
-              }`}
+              onClick={() => onChangeStep('brief')}
+              className="cursor-pointer min-h-[40px] px-4 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] rounded-[6px] font-sans text-[13px] font-medium"
             >
-              Chat &amp; Scoping
+              ← Back to 1. Brief &amp; Context
             </button>
             <button
               type="button"
-              onClick={() => setMobileStudioTab('cells')}
-              className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-[5px] font-sans text-[12.5px] font-medium transition-colors ${
-                mobileStudioTab === 'cells'
-                  ? 'bg-[var(--bg)] text-[var(--fg)] shadow-sm'
-                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
-              }`}
+              onClick={() => onChangeStep('run')}
+              className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2 shadow-xs"
             >
-              Live Code &amp; Runners ({session.cells.length})
+              <span>Next: 3. Code &amp; Run ({session.cells.length} cells)</span>
+              <ArrowRight className="w-4 h-4" />
             </button>
           </div>
+        </div>
+      )}
 
-          {/* Desktop 2-Column Split-View Studio Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
-            {/* Left Column: Context Readiness Strip + Frugal Scoping Chat */}
-            <div
-              className={`lg:col-span-5 min-w-0 ${
-                mobileStudioTab === 'cells' ? 'hidden lg:block' : 'block'
-              }`}
-            >
-              <div className="lg:sticky lg:top-4 max-h-[calc(100vh-2rem)] flex flex-col">
-                <LabChatbotPanel
-                  session={session}
-                  mode={chatMode}
-                  onModeChange={onChatModeChange}
-                  modelPreference={modelPreference}
-                  onModelPreferenceChange={onModelPreferenceChange}
-                  webSearchMode={webSearchMode}
-                  onWebSearchModeChange={onWebSearchModeChange}
-                  sending={chatSending}
-                  chatError={chatError}
-                  onRetryLastMessage={onRetryLastChat}
-                  searchNotice={chatSearchNotice}
-                  draftPromptSeed={chatPromptSeed}
-                  onConsumePromptSeed={onConsumePromptSeed}
-                  onSendMessage={onSendChat}
-                  onAddSuggestedCell={onAddSuggestedCell}
-                  onApplyDraftPatch={onApplyDraftPatch}
-                  onRemoveSourceUrl={onRemoveSourceUrl}
-                  onRemoveCitation={onRemoveCitation}
-                  onClearHistory={onClearChatHistory}
-                  onGenerateWorkingNotebook={onGenerateWorkingNotebook}
-                  generatingNotebook={generatingNotebook}
-                />
+      {/* ================================================================= */}
+      {/* STEP 3: CODE & RUN (Full-Width Execution Lanes + Live Cells + Run History) */}
+      {/* ================================================================= */}
+      {activeStep === 'run' && (
+        <div className="space-y-4 min-w-0">
+          {/* Level-Up Sticky Proof Strip */}
+          {Boolean(session.problemRef?.resumeBullet || session.problemRef?.interviewDefense) && (
+            <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent-text)] font-semibold uppercase tracking-wider shrink-0">
+                  <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Target Role Proof:</span>
+                </div>
+                {session.problemRef?.targetCompanies && session.problemRef.targetCompanies.length > 0 && (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {session.problemRef.targetCompanies.map((tc) => (
+                      <span
+                        key={tc}
+                        className="px-2 py-0.5 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] font-mono text-[10.5px] text-[var(--fg)]"
+                      >
+                        {tc}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {session.problemRef?.interviewDefense && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStudioInterviewModal(true)}
+                    className="cursor-pointer inline-flex items-center gap-1 font-mono text-[11px] text-[var(--muted)] hover:text-[var(--fg)] underline underline-offset-2 transition-colors ml-1"
+                  >
+                    <Briefcase className="w-3 h-3 text-[var(--muted)]" />
+                    <span>View Interview Story</span>
+                  </button>
+                )}
               </div>
-            </div>
 
-            {/* Right Column: Execution Lanes + Live Code Cells + Run History + Pinned Metrics */}
-            <div
-              className={`lg:col-span-7 space-y-4 min-w-0 ${
-                mobileStudioTab === 'chat' ? 'hidden lg:block' : 'block'
-              }`}
-            >
-              {/* Execution Lane Panel */}
+              {session.problemRef?.resumeBullet && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyResumeBullet(session.problemRef!.resumeBullet!)}
+                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--fg)] transition-colors shadow-xs"
+                    title="Copy verifiable resume bullet"
+                  >
+                    {copiedResumeBullet ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span className="text-[var(--accent-text)] font-semibold">Resume Bullet Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[var(--muted)]" />
+                        <span>Copy Resume Bullet</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Execution Lane Panel */}
               <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(
@@ -3166,23 +3215,28 @@ export default function LabWorkspaceView({
             </div>
           </section>
 
-          <div className="flex justify-end pt-2">
+          <div className="flex justify-between items-center pt-2">
+            <button
+              type="button"
+              onClick={() => onChangeStep('chat')}
+              className="cursor-pointer min-h-[40px] px-4 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] rounded-[6px] font-sans text-[13px] font-medium"
+            >
+              ← Back to 2. Chat &amp; Scoping
+            </button>
             <button
               type="button"
               onClick={() => onChangeStep('export')}
-              className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2"
+              className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2 shadow-xs"
             >
-              <span>Next: 3. Publish &amp; Co-Edit</span>
+              <span>Next: 4. Publish &amp; Co-Edit</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </div>
-      </div>
-    </div>
-  )}
+      )}
 
       {/* ================================================================= */}
-      {/* STEP 3: EXPORT (Publish & Co-Edit) */}
+      {/* STEP 4: PUBLISH & CO-EDIT */}
       {/* ================================================================= */}
       {activeStep === 'export' && (
         <div className="space-y-4 min-w-0">
@@ -3475,6 +3529,16 @@ export default function LabWorkspaceView({
             onOpenInPostEditor={onOpenInPostEditor}
             onAskCopilot={onAskCopilot}
           />
+
+          <div className="flex justify-start items-center pt-2">
+            <button
+              type="button"
+              onClick={() => onChangeStep('run')}
+              className="cursor-pointer min-h-[40px] px-4 py-2 border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--bg)] text-[var(--fg)] rounded-[6px] font-sans text-[13px] font-medium transition-colors"
+            >
+              ← Back to 3. Code &amp; Run
+            </button>
+          </div>
         </div>
       )}
     </div>

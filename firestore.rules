@@ -453,7 +453,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'anonymizedSummary', 'stackTags', 'genericDirection',
           'sources', 'priorArtLinks', 'signalKind', 'executionTier', 'executionReason',
-          'suggestedLibraries', 'rank', 'percentile', 'rubric', 'status', 'discoveredAt', 'updatedAt'
+          'suggestedLibraries', 'rank', 'percentile', 'discoveryMode', 'careerRelevance',
+          'learningFocus', 'resumeBullet', 'interviewDefense', 'targetCompanies',
+          'baselineVsSolution', 'rubric', 'status', 'discoveredAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
         && data.anonymizedSummary is string && data.anonymizedSummary.size() <= 1200
@@ -468,6 +470,13 @@ service cloud.firestore {
         && (!('suggestedLibraries' in data) || (data.suggestedLibraries is list && data.suggestedLibraries.size() <= 12))
         && (!('rank' in data) || (data.rank is number && data.rank >= 1 && data.rank <= 1000))
         && (!('percentile' in data) || (data.percentile is number && data.percentile >= 0 && data.percentile <= 100))
+        && (!('discoveryMode' in data) || data.discoveryMode in ['radar', 'career_advisor'])
+        && (!('careerRelevance' in data) || (data.careerRelevance is string && data.careerRelevance.size() <= 600))
+        && (!('learningFocus' in data) || (data.learningFocus is string && data.learningFocus.size() <= 400))
+        && (!('resumeBullet' in data) || (data.resumeBullet is string && data.resumeBullet.size() <= 800))
+        && (!('interviewDefense' in data) || data.interviewDefense is map)
+        && (!('targetCompanies' in data) || (data.targetCompanies is list && data.targetCompanies.size() <= 20))
+        && (!('baselineVsSolution' in data) || data.baselineVsSolution is map)
         && data.rubric is map
         && data.status in ['new', 'saved', 'investigating', 'archived']
         && isValidDateString(data.discoveredAt)
@@ -702,6 +711,35 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(runId) && isValidAutopilotRun(incoming());
       allow update: if false;
       allow delete: if isAdmin() && isValidId(runId);
+    }
+
+    function isValidCareerProfile(data) {
+      return data.keys().hasAll([
+          'engineerName', 'currentRole', 'targetRole', 'targetCompanies',
+          'experienceSummary', 'keyAchievements', 'domainTopics', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'engineerName', 'currentRole', 'targetRole', 'targetCompanies',
+          'currentCompensationContext', 'experienceSummary', 'keyAchievements',
+          'domainTopics', 'updatedAt'
+        ])
+        && data.engineerName is string && data.engineerName.size() <= 120
+        && data.currentRole is string && data.currentRole.size() <= 160
+        && data.targetRole is string && data.targetRole.size() <= 160
+        && data.targetCompanies is list && data.targetCompanies.size() <= 20
+        && (!('currentCompensationContext' in data) || (data.currentCompensationContext is string && data.currentCompensationContext.size() <= 500))
+        && data.experienceSummary is string && data.experienceSummary.size() <= 4000
+        && data.keyAchievements is list && data.keyAchievements.size() <= 20
+        && data.domainTopics is list && data.domainTopics.size() <= 20
+        && isValidDateString(data.updatedAt);
+    }
+
+    match /careerProfile/{profileId} {
+      allow get: if isAdmin() && isValidId(profileId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(profileId) && isValidCareerProfile(incoming());
+      allow update: if isAdmin() && isValidId(profileId) && isValidCareerProfile(incoming());
+      allow delete: if isAdmin() && isValidId(profileId);
     }
 
     match /autopilotProblems/{problemId} {

@@ -1803,22 +1803,40 @@ export async function fetchCareerProfile(): Promise<import('../types.ts').Career
   try {
     const snap = await getDoc(doc(db, 'careerProfile', 'main'));
     trackFirestoreRead(1, 800);
-    if (!snap.exists()) {
-      return { ...DEFAULT_CAREER_PROFILE };
+    if (snap.exists()) {
+      const raw = snap.data() as Partial<import('../types.ts').CareerLevelUpProfile>;
+      return {
+        ...DEFAULT_CAREER_PROFILE,
+        ...raw,
+        domainTopics:
+          Array.isArray(raw.domainTopics) && raw.domainTopics.length > 0
+            ? raw.domainTopics
+            : DEFAULT_CAREER_PROFILE.domainTopics,
+      };
     }
-    const raw = snap.data() as Partial<import('../types.ts').CareerLevelUpProfile>;
-    return {
-      ...DEFAULT_CAREER_PROFILE,
-      ...raw,
-      domainTopics:
-        Array.isArray(raw.domainTopics) && raw.domainTopics.length > 0
-          ? raw.domainTopics
-          : DEFAULT_CAREER_PROFILE.domainTopics,
-    };
-  } catch (err) {
-    console.warn('Failed to fetch career profile from Firestore, using defaults:', err);
-    return { ...DEFAULT_CAREER_PROFILE };
+  } catch {
+    // If client direct read is restricted, seamlessly fall back to backend proxy
+    try {
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch('/api/autopilot/career-profile', { headers, credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.profile) {
+          return {
+            ...DEFAULT_CAREER_PROFILE,
+            ...data.profile,
+            domainTopics:
+              Array.isArray(data.profile.domainTopics) && data.profile.domainTopics.length > 0
+                ? data.profile.domainTopics
+                : DEFAULT_CAREER_PROFILE.domainTopics,
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
   }
+  return { ...DEFAULT_CAREER_PROFILE };
 }
 
 export async function saveCareerProfile(
@@ -1833,7 +1851,18 @@ export async function saveCareerProfile(
     await setDoc(doc(db, 'careerProfile', 'main'), cleanProfile, { merge: true });
     trackFirestoreWrite(1, 800);
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'careerProfile/main');
+    // If client write is blocked, seamlessly persist through backend proxy endpoint
+    try {
+      const headers = await getAdminAuthHeaders();
+      await fetch('/api/autopilot/career-profile', {
+        method: 'PUT',
+        headers,
+        credentials: 'include',
+        body: JSON.stringify({ profile: cleanProfile }),
+      });
+    } catch {
+      handleFirestoreError(err, OperationType.WRITE, 'careerProfile/main');
+    }
   }
   return cleanProfile;
 }
@@ -1920,8 +1949,25 @@ export async function saveProblemCandidate(
       problem.discoveryMode === 'radar' || problem.discoveryMode === 'career_advisor'
         ? problem.discoveryMode
         : undefined,
-    careerRelevance: problem.careerRelevance ? anonymizeText(problem.careerRelevance).slice(0, 400) : undefined,
-    learningFocus: problem.learningFocus ? anonymizeText(problem.learningFocus).slice(0, 300) : undefined,
+    careerRelevance: problem.careerRelevance ? anonymizeText(problem.careerRelevance).slice(0, 600) : undefined,
+    learningFocus: problem.learningFocus ? anonymizeText(problem.learningFocus).slice(0, 400) : undefined,
+    resumeBullet: problem.resumeBullet ? anonymizeText(problem.resumeBullet).slice(0, 800) : undefined,
+    interviewDefense: problem.interviewDefense
+      ? {
+          hook: anonymizeText(problem.interviewDefense.hook || '').slice(0, 600),
+          tradeoff: anonymizeText(problem.interviewDefense.tradeoff || '').slice(0, 600),
+          benchmarkMetric: anonymizeText(problem.interviewDefense.benchmarkMetric || '').slice(0, 300),
+        }
+      : undefined,
+    targetCompanies: problem.targetCompanies
+      ? problem.targetCompanies.map((c) => anonymizeText(c).slice(0, 50)).slice(0, 15)
+      : undefined,
+    baselineVsSolution: problem.baselineVsSolution
+      ? {
+          baseline: anonymizeText(problem.baselineVsSolution.baseline || '').slice(0, 400),
+          candidate: anonymizeText(problem.baselineVsSolution.candidate || '').slice(0, 400),
+        }
+      : undefined,
     rubric: problem.rubric,
     status: problem.status || 'new',
     discoveredAt: problem.discoveredAt || now,

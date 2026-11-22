@@ -386,6 +386,23 @@
         "updatedAt"
       ]
     },
+    "CareerLevelUpProfile": {
+      "title": "CareerLevelUpProfile",
+      "description": "Admin-only career targets, target companies, experience, and dynamic domain focus topics",
+      "type": "object",
+      "properties": {
+        "engineerName": { "type": "string", "maxLength": 120 },
+        "currentRole": { "type": "string", "maxLength": 160 },
+        "targetRole": { "type": "string", "maxLength": 160 },
+        "targetCompanies": { "type": "array", "description": "Target hiring companies" },
+        "currentCompensationContext": { "type": "string", "maxLength": 500 },
+        "experienceSummary": { "type": "string", "maxLength": 4000 },
+        "keyAchievements": { "type": "array", "description": "Key career accomplishments" },
+        "domainTopics": { "type": "array", "description": "Dynamic domain topics with focus hints and target skills" },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": ["engineerName", "currentRole", "targetRole", "targetCompanies", "experienceSummary", "keyAchievements", "domainTopics", "updatedAt"]
+    },
     "AutopilotProblem": {
       "title": "AutopilotProblem",
       "description": "Admin-only verified engineering problem discovered via official APIs (anonymized, links only) scored against a 6-criterion rubric",
@@ -403,6 +420,13 @@
         "suggestedLibraries": { "type": "array", "description": "Up to 12 suggested Python libraries" },
         "rank": { "type": "number" },
         "percentile": { "type": "number" },
+        "discoveryMode": { "type": "string", "enum": ["radar", "career_advisor"] },
+        "careerRelevance": { "type": "string", "maxLength": 600 },
+        "learningFocus": { "type": "string", "maxLength": 400 },
+        "resumeBullet": { "type": "string", "maxLength": 800 },
+        "interviewDefense": { "type": "object", "description": "Interview speaking defense hook, tradeoff, and benchmark" },
+        "targetCompanies": { "type": "array", "description": "Target hiring companies" },
+        "baselineVsSolution": { "type": "object", "description": "Naive baseline vs candidate architecture" },
         "rubric": { "type": "object", "description": "7-criterion engineering rubric scores and absolute weighted total" },
         "status": { "type": "string", "enum": ["new", "saved", "investigating", "archived"] },
         "discoveredAt": { "type": "string", "minLength": 4, "maxLength": 64 },
@@ -561,6 +585,10 @@
     "/autopilotRuns/{runId}": {
       "schema": { "$ref": "#/entities/AutopilotRun" },
       "description": "Admin-only autopilot execution audit logs"
+    },
+    "/careerProfile/{profileId}": {
+      "schema": { "$ref": "#/entities/CareerLevelUpProfile" },
+      "description": "Admin-only career targets and dynamic domain topics ('main')"
     },
     "/autopilotProblems/{problemId}": {
       "schema": { "$ref": "#/entities/AutopilotProblem" },
