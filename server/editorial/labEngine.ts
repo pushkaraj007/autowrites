@@ -704,6 +704,15 @@ export function buildCompactLabContext(ctx: LabChatContextPayload): string {
     sourceBlocks.push(
       `Problem Summary (Rubric ${ctx.problemRef.rubricTotal}/100): ${ctx.problemRef.anonymizedSummary.slice(0, 500)}`,
     );
+    if (ctx.problemRef.resumeBullet) {
+      sourceBlocks.push(`Target Resume Proof Bullet: ${ctx.problemRef.resumeBullet}`);
+    }
+    if (ctx.problemRef.interviewDefense?.benchmarkMetric) {
+      sourceBlocks.push(`Target Verifiable Metric: ${ctx.problemRef.interviewDefense.benchmarkMetric}`);
+    }
+    if (ctx.problemRef.targetCompanies && ctx.problemRef.targetCompanies.length > 0) {
+      sourceBlocks.push(`Target Companies Context: ${ctx.problemRef.targetCompanies.join(', ')}`);
+    }
     const activeSources = (ctx.problemRef.sources || [])
       .filter((s) => !excluded.has(s.url))
       .slice(0, 5);

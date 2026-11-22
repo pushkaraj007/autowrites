@@ -1759,30 +1759,126 @@ export async function scanVerifiedProblems(params: {
   return (await res.json()) as ProblemRadarScanResponse;
 }
 
-export interface CareerLevelUpScanResponse {
-  problems: import('../types.ts').ProblemCandidate[];
-  groundedUsed: boolean;
-  verifiedSourceCount: number;
-  modelUsed: string;
-  fallbackNotice?: string;
-}
+export const DEFAULT_CAREER_PROFILE: import('../types.ts').CareerLevelUpProfile = {
+  id: 'main',
+  engineerName: 'Pushkaraj Chaudhari',
+  currentRole: 'AI Engineer @ Linedata (AICC & Innovation Labs)',
+  targetRole: 'Senior / Staff AI Systems Engineer',
+  targetCompanies: [
+    'Anthropic',
+    'Stripe',
+    'Databricks',
+    'OpenAI',
+    'Tier-1 AI Startups',
+    'Fintech AI Platforms',
+  ],
+  currentCompensationContext:
+    'Targeting $180k-$250k+ Senior AI Engineer roles with defensible production proofs.',
+  experienceSummary:
+    'AI Engineer specializing in production enterprise LLM systems: financial reconciliation, AML/GRC compliance RAG with 85%+ recall, Text-to-SQL copilot, LangGraph stateful agents, and evaluation guardrails.',
+  keyAchievements: [
+    'Architected AML/GRC compliance RAG achieving 85%+ recall on dense regulatory policies.',
+    'Engineered multi-agent Azure copilot workflows with LangGraph state machines for financial reconciliation.',
+    'Built Text-to-SQL schema routing and few-shot retrieval benchmark eliminating hallucinated joins on composite keys.',
+  ],
+  domainTopics: [
+    {
+      id: 'rag-retrieval',
+      label: 'Agentic RAG & Multi-Vector Retrieval',
+      focusHint:
+        'Hybrid BM25 + dense late-interaction, layout-aware PDF chunking, parent-document retrieval',
+      targetSkill: 'High-recall retrieval and p95 latency optimization under strict SLAs',
+    },
+    {
+      id: 'text-to-sql',
+      label: 'Text-to-SQL & Schema Copilots',
+      focusHint:
+        'Schema routing, few-shot gold SQL retrieval, composite key resolution, DuckDB/SQLite benchmarks',
+      targetSkill: 'Production Text-to-SQL precision without hallucinated tables or joins',
+    },
+    {
+      id: 'eval-guardrails',
+      label: 'LLM Evaluation & Production Guardrails',
+      focusHint:
+        'LLM-as-a-judge calibration, hallucination detection, PII redactors, synthetic edge-case generation',
+      targetSkill: 'Automated regression test suites and quantitative quality gates in CI',
+    },
+    {
+      id: 'langgraph-agents',
+      label: 'LangGraph & Stateful Multi-Agent Systems',
+      focusHint:
+        'Cyclic state machines, checkpoint time-travel, human-in-the-loop approvals, deterministic tool calling',
+      targetSkill: 'Fault-tolerant multi-agent systems that recover from tool call failures',
+    },
+    {
+      id: 'cost-latency-routing',
+      label: 'Cost, Latency & Model Routing',
+      focusHint:
+        'Semantic caching, speculative decoding, SLM vs LLM cascade routers, token arbitrage',
+      targetSkill: 'Cutting inference spend by 60%+ while meeting strict p95 SLAs',
+    },
+    {
+      id: 'financial-extraction',
+      label: 'Financial & Structured Document Intelligence',
+      focusHint:
+        'Dense tabular extraction, multi-column PDF layouts, bounding-box provenance, reconciliation',
+      targetSkill: 'Extracting complex multi-column tables with 100% cell coordinate provenance',
+    },
+    {
+      id: 'vllm-serving',
+      label: 'vLLM & Efficient Inference Serving',
+      focusHint:
+        'PagedAttention, KV-cache quantization, dynamic batching, throughput benchmarking',
+      targetSkill: 'High-throughput low-latency deployment of open-weights LLMs',
+    },
+    {
+      id: 'cuda-kernels',
+      label: 'Triton & GPU Custom Kernels',
+      focusHint:
+        'Custom fused attention, FlashAttention kernels, memory bandwidth profiling',
+      targetSkill: 'Hardware-level ML systems engineering and kernel optimization',
+    },
+  ],
+  updatedAt: new Date().toISOString(),
+};
 
-export async function scanCareerLevelUpProblems(params: {
-  domainFocus: string[];
-  customGoal?: string;
-}): Promise<CareerLevelUpScanResponse> {
-  const headers = await getAdminAuthHeaders();
-  const res = await fetch('/api/autopilot/problems/career-advisor', {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: JSON.stringify(params),
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || `Level-Up Advisor failed (${res.status})`);
+export async function fetchCareerProfile(): Promise<import('../types.ts').CareerLevelUpProfile> {
+  try {
+    const snap = await getDoc(doc(db, 'careerProfile', 'main'));
+    trackFirestoreRead(1, 800);
+    if (!snap.exists()) {
+      return { ...DEFAULT_CAREER_PROFILE };
+    }
+    const raw = snap.data() as Partial<import('../types.ts').CareerLevelUpProfile>;
+    return {
+      ...DEFAULT_CAREER_PROFILE,
+      ...raw,
+      domainTopics:
+        Array.isArray(raw.domainTopics) && raw.domainTopics.length > 0
+          ? raw.domainTopics
+          : DEFAULT_CAREER_PROFILE.domainTopics,
+    };
+  } catch (err) {
+    console.warn('Failed to fetch career profile from Firestore, using defaults:', err);
+    return { ...DEFAULT_CAREER_PROFILE };
   }
-  return (await res.json()) as CareerLevelUpScanResponse;
+}
+
+export async function saveCareerProfile(
+  profile: import('../types.ts').CareerLevelUpProfile,
+): Promise<import('../types.ts').CareerLevelUpProfile> {
+  const cleanProfile: import('../types.ts').CareerLevelUpProfile = {
+    ...profile,
+    id: 'main',
+    updatedAt: new Date().toISOString(),
+  };
+  try {
+    await setDoc(doc(db, 'careerProfile', 'main'), cleanProfile, { merge: true });
+    trackFirestoreWrite(1, 800);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'careerProfile/main');
+  }
+  return cleanProfile;
 }
 
 export interface CareerLevelUpScanResponse {
@@ -1796,6 +1892,7 @@ export interface CareerLevelUpScanResponse {
 export async function scanCareerLevelUpProblems(params: {
   domainFocus: string[];
   customGoal?: string;
+  profile?: import('../types.ts').CareerLevelUpProfile;
 }): Promise<CareerLevelUpScanResponse> {
   const headers = await getAdminAuthHeaders();
   const res = await fetch('/api/autopilot/problems/career-advisor', {

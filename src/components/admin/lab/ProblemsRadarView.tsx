@@ -3,28 +3,52 @@ import {
   ArrowRight,
   Bookmark,
   BookmarkCheck,
+  Briefcase,
+  Building2,
+  Check,
   ChevronDown,
   ChevronUp,
+  Compass,
+  Copy,
   Cpu,
+  Edit3,
   ExternalLink,
   Filter,
   FlaskConical,
+  Globe,
+  GraduationCap,
   Laptop,
   Loader2,
   Plus,
+  Radar,
+  Save,
   Search,
   SlidersHorizontal,
   Sparkles,
+  Target,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
+  CareerLevelUpDomain,
+  CareerLevelUpProfile,
   FilteredOutItem,
   LabExecutionTier,
   ProblemCandidate,
   ProblemRadarScanConfig,
 } from '../../../types.ts';
 import { DOMAIN_PRESETS } from '../../../utils/labSafetyAndBundle.ts';
-import { verifyReferenceUrl } from '../../../services/autopilotService.ts';
+import {
+  DEFAULT_CAREER_PROFILE,
+  verifyReferenceUrl,
+} from '../../../services/autopilotService.ts';
+
+export interface CareerAdvisorMeta {
+  groundedUsed: boolean;
+  verifiedSourceCount: number;
+  modelUsed: string;
+  fallbackNotice?: string;
+}
 
 interface ProblemsRadarViewProps {
   problems: ProblemCandidate[];
@@ -34,6 +58,10 @@ interface ProblemsRadarViewProps {
   scanConfig: ProblemRadarScanConfig;
   onChangeScanConfig: (next: ProblemRadarScanConfig) => void;
   scanning: boolean;
+  scanningCareerAdvisor?: boolean;
+  careerAdvisorMeta?: CareerAdvisorMeta | null;
+  careerProfile?: CareerLevelUpProfile;
+  onSaveCareerProfile?: (updated: CareerLevelUpProfile) => Promise<void>;
   scanStats: {
     rawFetched: number;
     ruleFilteredCount: number;
@@ -47,6 +75,10 @@ interface ProblemsRadarViewProps {
     sourcesQueried: string[];
   } | null;
   onScanProblems: (query: string, forceRefresh?: boolean) => Promise<void>;
+  onScanCareerAdvisor?: (params: {
+    domainFocus: string[];
+    customGoal?: string;
+  }) => Promise<void>;
   onToggleSaveProblem: (problem: ProblemCandidate) => Promise<void>;
   onStartLabFromProblem: (problem: ProblemCandidate) => Promise<void>;
   onStartCustomLab: (params: {
@@ -88,13 +120,44 @@ export default function ProblemsRadarView({
   scanConfig,
   onChangeScanConfig,
   scanning,
+  scanningCareerAdvisor = false,
+  careerAdvisorMeta,
+  careerProfile = DEFAULT_CAREER_PROFILE,
+  onSaveCareerProfile,
   scanStats,
   onScanProblems,
+  onScanCareerAdvisor,
   onToggleSaveProblem,
   onStartLabFromProblem,
   onStartCustomLab,
   onNotify,
 }: ProblemsRadarViewProps) {
+  // Mode selection: default to 'levelup' for career elevation
+  const [radarMode, setRadarMode] = useState<'levelup' | 'discover'>('levelup');
+
+  // Dynamic Profile & Topic Customizer State
+  const [showProfileEditor, setShowProfileEditor] = useState(false);
+  const [profileForm, setProfileForm] = useState<CareerLevelUpProfile>(careerProfile);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [newTopicLabel, setNewTopicLabel] = useState('');
+  const [newTopicHint, setNewTopicHint] = useState('');
+  const [newTopicSkill, setNewTopicSkill] = useState('');
+
+  // Level-Up Mode State
+  const activeDomains = useMemo(() => {
+    return careerProfile.domainTopics && careerProfile.domainTopics.length > 0
+      ? careerProfile.domainTopics
+      : DEFAULT_CAREER_PROFILE.domainTopics;
+  }, [careerProfile]);
+
+  const [selectedDomains, setSelectedDomains] = useState<string[]>([
+    'Agentic RAG & Multi-Vector Retrieval',
+    'Financial & Structured Document Intelligence',
+    'LangGraph & Stateful Multi-Agent Systems',
+  ]);
+  const [customGoal, setCustomGoal] = useState('');
+
+  // Discover Mode State
   const [searchQuery, setSearchQuery] = useState('');
   const [topicInput, setTopicInput] = useState('');
   const [showFilters, setShowFilters] = useState(false);
@@ -103,8 +166,9 @@ export default function ProblemsRadarView({
   const [listView, setListView] = useState<'scan' | 'saved'>('scan');
   const [expandedRubricIds, setExpandedRubricIds] = useState<Record<string, boolean>>({});
   const [expandedExcerptUrls, setExpandedExcerptUrls] = useState<Record<string, boolean>>({});
+  const [expandedDefenseIds, setExpandedDefenseIds] = useState<Record<string, boolean>>({});
 
-  // Prominent custom problem builder
+  // Custom problem builder
   const [customTitle, setCustomTitle] = useState('');
   const [customStatement, setCustomStatement] = useState('');
   const [customLibs, setCustomLibs] = useState('');
@@ -114,6 +178,66 @@ export default function ProblemsRadarView({
   const activeTopics = scanConfig.topics || [];
   const savedIdSet = useMemo(() => new Set(savedProblems.map((p) => p.id)), [savedProblems]);
   const displayedProblems = listView === 'saved' ? savedProblems : problems;
+
+  const toggleDomain = (label: string) => {
+    setSelectedDomains((prev) =>
+      prev.includes(label)
+        ? prev.filter((d) => d !== label)
+        : [...prev, label].slice(0, 6),
+    );
+  };
+
+  const handleRunLevelUpScan = async () => {
+    if (!onScanCareerAdvisor) {
+      onNotify('Level-Up Advisor service not available.', 'error');
+      return;
+    }
+    if (selectedDomains.length === 0 && !customGoal.trim()) {
+      onNotify('Select at least one domain focus or type a career goal.', 'info');
+      return;
+    }
+    await onScanCareerAdvisor({
+      domainFocus: selectedDomains,
+      customGoal: customGoal.trim() || undefined,
+    });
+  };
+
+  const handleSaveProfileChanges = async () => {
+    if (!onSaveCareerProfile) return;
+    setSavingProfile(true);
+    try {
+      await onSaveCareerProfile(profileForm);
+      setShowProfileEditor(false);
+    } catch {
+      // onSaveCareerProfile displays error notification
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleAddNewTopic = () => {
+    if (!newTopicLabel.trim()) return;
+    const newTopic: CareerLevelUpDomain = {
+      id: `topic_${Date.now().toString(36)}`,
+      label: newTopicLabel.trim(),
+      focusHint: newTopicHint.trim() || 'Custom production AI architecture and benchmark',
+      targetSkill: newTopicSkill.trim() || 'High-performance AI systems engineering',
+    };
+    setProfileForm((prev) => ({
+      ...prev,
+      domainTopics: [...(prev.domainTopics || []), newTopic],
+    }));
+    setNewTopicLabel('');
+    setNewTopicHint('');
+    setNewTopicSkill('');
+  };
+
+  const handleDeleteTopic = (topicId: string) => {
+    setProfileForm((prev) => ({
+      ...prev,
+      domainTopics: (prev.domainTopics || []).filter((t) => t.id !== topicId),
+    }));
+  };
 
   const toggleTopic = (topic: string) => {
     const clean = topic.trim();
@@ -183,23 +307,32 @@ export default function ProblemsRadarView({
     }
   };
 
+  const copyToClipboard = (text: string, label: string) => {
+    void navigator.clipboard.writeText(text);
+    onNotify(`Copied ${label} to clipboard!`, 'success');
+  };
+
   const renderProblemCard = (problem: ProblemCandidate) => {
     const isSaved = savedIdSet.has(problem.id);
     const rubricOpen = Boolean(expandedRubricIds[problem.id]);
+    const defenseOpen = Boolean(expandedDefenseIds[problem.id]);
     const tierKey: LabExecutionTier = problem.executionTier || 'github_actions_cpu';
     const tierInfo = TIER_META[tierKey];
     const TierIcon = tierInfo.icon;
     const isResearch = problem.signalKind === 'research_signal';
+    const isLevelUp = Boolean(
+      problem.careerRelevance || problem.learningFocus || problem.resumeBullet,
+    );
 
     return (
       <article
         key={problem.id}
-        className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-3 min-w-0"
+        className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-5 space-y-4 min-w-0 transition-all hover:border-[var(--accent)]/50"
       >
-        {/* Top Metadata Bar: Score, Rank, Signal Kind, Tier */}
+        {/* Top Metadata Bar: Score, Rank, Tier, Target Companies */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] font-mono">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-            <span className="font-semibold text-[var(--accent-text)] tabular-nums text-[13px]">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+            <span className="font-semibold text-[var(--accent-text)] tabular-nums text-[13.5px]">
               {problem.rubric.totalScore}/100
             </span>
             {typeof problem.rank === 'number' && (
@@ -208,54 +341,182 @@ export default function ProblemsRadarView({
                 {typeof problem.percentile === 'number' ? ` (Top ${problem.percentile}%)` : ''}
               </span>
             )}
+            {isLevelUp && (
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
+                <Target className="w-3.5 h-3.5" />
+                <span>Level-Up Case Study</span>
+              </span>
+            )}
             {isResearch && (
               <span className="text-amber-700 dark:text-amber-400 font-medium">
-                · research signal
+                · Research Signal
               </span>
             )}
           </div>
 
-          <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
-            <TierIcon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-            <span>{tierInfo.short}</span>
-          </span>
+          <div className="flex items-center gap-2">
+            {problem.targetCompanies && problem.targetCompanies.length > 0 && (
+              <span className="text-[11px] text-[var(--muted)] hidden sm:inline-flex items-center gap-1">
+                <Building2 className="w-3 h-3 text-[var(--accent)]" />
+                <span>Tests at: {problem.targetCompanies.slice(0, 3).join(' · ')}</span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
+              <TierIcon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+              <span>{tierInfo.short}</span>
+            </span>
+          </div>
         </div>
 
-        {/* Title & Summary */}
-        <div className="space-y-1.5 min-w-0">
-          <h3 className="font-serif text-[18px] leading-snug font-medium text-[var(--fg)] break-words">
+        {/* Title & Production Failure Summary */}
+        <div className="space-y-2 min-w-0">
+          <h3 className="font-serif text-[19px] sm:text-[21px] leading-snug font-medium text-[var(--fg)] break-words">
             {problem.title}
           </h3>
-          <p className="font-sans text-[13.5px] leading-relaxed text-[var(--fg)]/85 break-words">
+          <p className="font-sans text-[13.5px] leading-relaxed text-[var(--fg)]/90 break-words">
             {problem.anonymizedSummary}
           </p>
-          {problem.genericDirection && (
+
+          {/* Naive Baseline vs. Candidate Architectural Pattern */}
+          {problem.baselineVsSolution ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 font-sans text-[12.5px]">
+              <div className="p-2.5 rounded-[5px] border border-red-500/30 bg-red-500/5 text-red-900 dark:text-red-300">
+                <strong className="block font-mono text-[11px] uppercase tracking-wider text-red-700 dark:text-red-400">
+                  Naive Baseline (What Fails):
+                </strong>
+                <span className="mt-0.5 block">{problem.baselineVsSolution.baseline}</span>
+              </div>
+              <div className="p-2.5 rounded-[5px] border border-emerald-500/30 bg-emerald-500/5 text-emerald-900 dark:text-emerald-300">
+                <strong className="block font-mono text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                  Candidate Architecture:
+                </strong>
+                <span className="mt-0.5 block">{problem.baselineVsSolution.candidate}</span>
+              </div>
+            </div>
+          ) : problem.genericDirection ? (
             <p className="font-sans text-[13px] text-[var(--muted)] break-words">
-              <span className="font-medium text-[var(--fg)]">Experiment direction: </span>
+              <strong className="text-[var(--fg)] font-medium">Architecture Plan: </strong>
               {problem.genericDirection}
             </p>
-          )}
+          ) : null}
         </div>
 
-        {/* Plain Metadata Line: Libraries & Topics (Zero static pills) */}
-        <div className="font-mono text-[11.5px] text-[var(--muted)] flex flex-wrap gap-x-2 gap-y-1 break-words">
+        {/* The Career & Interview Defense Pack */}
+        {isLevelUp && (
+          <div className="rounded-[6px] border border-[var(--accent)]/30 bg-[var(--accent-soft)]/10 p-4 space-y-3">
+            {/* Resume Bullet Point with 1-Click Copy */}
+            {problem.resumeBullet && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-text)] font-semibold flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5" />
+                    <span>Senior AI Engineer Resume Bullet</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyToClipboard(problem.resumeBullet!, 'Resume bullet')}
+                    className="cursor-pointer font-mono text-[11px] text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3 h-3" />
+                    <span>Copy Bullet</span>
+                  </button>
+                </div>
+                <div className="font-sans text-[13px] text-[var(--fg)] bg-[var(--bg)] border border-[var(--border)] rounded-[5px] p-2.5 leading-relaxed break-words">
+                  • {problem.resumeBullet}
+                </div>
+              </div>
+            )}
+
+            {/* Why This Gets You Hired */}
+            {problem.careerRelevance && (
+              <div className="text-[12.5px] space-y-1">
+                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted)] font-medium">
+                  Interview Defense &amp; System Design Impact:
+                </span>
+                <p className="font-sans text-[var(--fg)] leading-relaxed">
+                  {problem.careerRelevance}
+                </p>
+              </div>
+            )}
+
+            {/* Expandable Interview Speaking Defense */}
+            {problem.interviewDefense && (
+              <div className="border-t border-[var(--border)]/60 pt-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedDefenseIds((prev) => ({
+                      ...prev,
+                      [problem.id]: !prev[problem.id],
+                    }))
+                  }
+                  className="cursor-pointer font-mono text-[11.5px] text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                >
+                  <span>
+                    {defenseOpen
+                      ? 'Hide Interview Speaking Story'
+                      : 'Show Interview Speaking Story ("How to explain this to hiring managers")'}
+                  </span>
+                  {defenseOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+
+                {defenseOpen && (
+                  <div className="mt-2.5 p-3 rounded-[5px] bg-[var(--bg)] border border-[var(--border)] space-y-2 text-[12.5px] font-sans">
+                    <div>
+                      <strong className="text-[var(--fg)] font-medium block text-[11.5px] font-mono uppercase text-[var(--accent-text)]">
+                        The Production Hook:
+                      </strong>
+                      <span className="text-[var(--muted)]">{problem.interviewDefense.hook}</span>
+                    </div>
+                    <div>
+                      <strong className="text-[var(--fg)] font-medium block text-[11.5px] font-mono uppercase text-[var(--accent-text)]">
+                        The Architectural Trade-Off:
+                      </strong>
+                      <span className="text-[var(--muted)]">
+                        {problem.interviewDefense.tradeoff}
+                      </span>
+                    </div>
+                    <div>
+                      <strong className="text-[var(--fg)] font-medium block text-[11.5px] font-mono uppercase text-[var(--accent-text)]">
+                        The Verified Benchmark Metric:
+                      </strong>
+                      <span className="font-mono text-[12px] text-emerald-700 dark:text-emerald-400 font-semibold">
+                        {problem.interviewDefense.benchmarkMetric}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Core Skill */}
+            {problem.learningFocus && (
+              <div className="pt-1 flex items-start gap-1.5 text-[12px] font-sans border-t border-[var(--border)]/40">
+                <GraduationCap className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
+                <span className="text-[var(--muted)]">
+                  <strong className="text-[var(--fg)] font-medium">Core Skill Unlocked: </strong>
+                  {problem.learningFocus}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Libraries & Stack Tags */}
+        <div className="font-mono text-[11.5px] text-[var(--muted)] flex flex-wrap gap-x-2.5 gap-y-1 break-words">
           {problem.suggestedLibraries && problem.suggestedLibraries.length > 0 && (
-            <span>
-              libs: {problem.suggestedLibraries.slice(0, 5).join(', ')}
-            </span>
+            <span>libs: {problem.suggestedLibraries.slice(0, 5).join(', ')}</span>
           )}
           {problem.stackTags.length > 0 && (
-            <span>
-              · topics: {problem.stackTags.slice(0, 4).join(' · ')}
-            </span>
+            <span>· topics: {problem.stackTags.slice(0, 4).join(' · ')}</span>
           )}
         </div>
 
-        {/* Verified Source Links */}
+        {/* Verified Grounding Sources (Reddit / GitHub / arXiv / Search) */}
         {problem.sources.length > 0 && (
-          <div className="border-t border-[var(--border)] pt-2.5 space-y-2">
+          <div className="border-t border-[var(--border)] pt-3 space-y-2">
             <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted)]">
-              Verified Sources ({problem.sources.length})
+              Verified Evidence Sources ({problem.sources.length})
             </div>
             <ul className="space-y-2">
               {problem.sources.map((src) => {
@@ -320,138 +581,65 @@ export default function ProblemsRadarView({
           <button
             type="button"
             onClick={() =>
-              setExpandedRubricIds((prev) => ({ ...prev, [problem.id]: !prev[problem.id] }))
+              setExpandedRubricIds((prev) => ({
+                ...prev,
+                [problem.id]: !prev[problem.id],
+              }))
             }
-            className="cursor-pointer w-full flex items-center justify-between py-1.5 font-mono text-[11.5px] text-[var(--muted)] hover:text-[var(--fg)]"
+            className="cursor-pointer font-mono text-[11.5px] text-[var(--muted)] hover:text-[var(--fg)] inline-flex items-center gap-1"
           >
-            <span>
-              7-Dimension Rubric &amp; Prior Art ({problem.rubric.priorArtLinks?.length || 0} links)
-            </span>
-            {rubricOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            <span>{rubricOpen ? 'Hide Rubric Breakdown' : 'Show 7-Dimension Rubric Scores'}</span>
+            {rubricOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
           {rubricOpen && (
-            <div className="mt-2 space-y-2.5 bg-[var(--bg)] border border-[var(--border)] rounded-[4px] p-3 text-[12px]">
-              {problem.rubric.computedInCode && (
-                <div className="font-mono text-[11px] text-[var(--muted)] pb-1.5 border-b border-[var(--border)]">
-                  Code metrics: {problem.rubric.computedInCode.views} views ·{' '}
-                  {problem.rubric.computedInCode.reactions} reactions ·{' '}
-                  {problem.rubric.computedInCode.ageDays}d old ·{' '}
-                  {Math.round(problem.rubric.computedInCode.unansweredRatio * 100)}% unanswered
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {[
-                  {
-                    label: 'Frequency & Recency (code)',
-                    dim: problem.rubric.frequencyRecency,
-                  },
-                  {
-                    label: 'Unanswered Gap (code)',
-                    dim: problem.rubric.unansweredGap,
-                  },
-                  {
-                    label: 'Prior Art Gap (API lookup)',
-                    dim: problem.rubric.priorArt,
-                  },
-                  {
-                    label: 'Measurability',
-                    dim: problem.rubric.measurability,
-                  },
-                  {
-                    label: 'Generalizability',
-                    dim: problem.rubric.generalizability,
-                  },
-                  {
-                    label: 'Stack Fit',
-                    dim: problem.rubric.stackFit,
-                  },
-                  {
-                    label: 'Free Compute',
-                    dim: problem.rubric.freeCompute,
-                  },
-                ]
-                  .filter((row) => Boolean(row.dim))
-                  .map((row) => (
-                    <div key={row.label} className="space-y-0.5 min-w-0">
-                      <div className="flex items-center justify-between font-mono text-[11px]">
-                        <span className="text-[var(--fg)] font-medium">{row.label}</span>
-                        <span className="tabular-nums text-[var(--accent-text)]">
-                          {row.dim!.score}/5
-                        </span>
-                      </div>
-                      <p className="font-sans text-[11.5px] text-[var(--muted)] leading-snug">
-                        {row.dim!.rationale}
-                      </p>
-                    </div>
-                  ))}
-              </div>
-
-              {problem.rubric.priorArtLinks && problem.rubric.priorArtLinks.length > 0 && (
-                <div className="pt-2 border-t border-[var(--border)] space-y-1">
-                  <div className="font-mono text-[11px] text-[var(--muted)]">
-                    Prior Art Found (official GitHub / Stack Overflow):
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 pt-3 font-mono text-[11px]">
+              {[
+                { label: 'Frequency & Recency', d: problem.rubric.frequencyRecency },
+                { label: 'Unanswered Gap', d: problem.rubric.unansweredGap },
+                { label: 'Measurability', d: problem.rubric.measurability },
+                { label: 'Generalizability', d: problem.rubric.generalizability },
+                { label: 'Stack Fit', d: problem.rubric.stackFit },
+                { label: 'Free Compute Viability', d: problem.rubric.freeCompute },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="border border-[var(--border)] bg-[var(--bg)] rounded-[4px] p-2 space-y-1"
+                >
+                  <div className="text-[var(--muted)] text-[10.5px] truncate">{item.label}</div>
+                  <div className="text-[var(--fg)] font-semibold text-[13px] tabular-nums">
+                    {item.d.score.toFixed(1)} / 5.0
                   </div>
-                  <ul className="space-y-1">
-                    {problem.rubric.priorArtLinks.map((pa) => (
-                      <li key={pa.url} className="text-[12px] font-sans">
-                        <a
-                          href={pa.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[var(--accent-text)] hover:underline inline-flex items-center gap-1 break-words"
-                        >
-                          <ExternalLink className="w-3 h-3 shrink-0" />
-                          <span>{pa.title}</span>
-                          {typeof pa.stars === 'number' && (
-                            <span className="font-mono text-[10.5px] text-[var(--muted)]">
-                              ({pa.stars}★)
-                            </span>
-                          )}
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="text-[var(--muted)] text-[10px] leading-tight line-clamp-2">
+                    {item.d.rationale}
+                  </div>
                 </div>
-              )}
-
-              {problem.executionReason && (
-                <div className="pt-1.5 border-t border-[var(--border)] font-sans text-[11.5px] text-[var(--muted)]">
-                  <span className="font-medium text-[var(--fg)]">Execution lane: </span>
-                  {tierInfo.label} — {problem.executionReason}
-                </div>
-              )}
+              ))}
             </div>
           )}
         </div>
 
-        {/* Action Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+        {/* Action Row: Save to Backlog & Open in Studio */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)]">
           <button
             type="button"
             onClick={() => void onToggleSaveProblem(problem)}
-            className="cursor-pointer min-h-[44px] px-3 py-2 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[5px] font-sans text-[13px] text-[var(--fg)] inline-flex items-center gap-1.5"
+            className={`cursor-pointer min-h-[38px] px-3.5 py-1.5 rounded-[5px] border font-mono text-[12px] inline-flex items-center gap-1.5 transition-colors ${
+              isSaved
+                ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
+                : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
           >
-            {isSaved ? (
-              <>
-                <BookmarkCheck className="w-4 h-4 text-[var(--accent)]" />
-                <span>Saved</span>
-              </>
-            ) : (
-              <>
-                <Bookmark className="w-4 h-4 text-[var(--muted)]" />
-                <span>Save</span>
-              </>
-            )}
+            {isSaved ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
+            <span>{isSaved ? 'Saved in Backlog' : 'Save to Backlog'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void onStartLabFromProblem(problem)}
-            className="cursor-pointer min-h-[44px] px-4 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[5px] font-sans text-[13px] font-medium inline-flex items-center gap-1.5"
+            className="cursor-pointer min-h-[42px] px-5 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13px] font-medium inline-flex items-center gap-2 transition-all hover:gap-2.5"
           >
-            <span>Open Lab</span>
+            <span>Open in Lab Studio</span>
             <ArrowRight className="w-4 h-4" />
           </button>
         </div>
@@ -460,24 +648,25 @@ export default function ProblemsRadarView({
   };
 
   return (
-    <div className="space-y-5 min-w-0">
-      {/* 4-Stage End-to-End Lab Workflow Guide */}
-      <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-3.5">
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-[12px]">
+    <div className="space-y-6 min-w-0">
+      {/* Milestone Momentum Rail */}
+      <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 text-[12px]">
           {[
-            { num: '1', title: 'Define or Discover', sub: 'Own business problem or scan APIs' },
-            { num: '2', title: 'Brainstorm & Code', sub: 'Architecture + runnable Python/SQL' },
-            { num: '3', title: 'Run & Gemini Debug', sub: 'Browser, Actions CPU, or Colab' },
-            { num: '4', title: 'Blog & Publish', sub: 'Push clean repo, write & go live' },
+            { num: '1', title: 'Discover or Level-Up', sub: 'Real APIs or Career Advisor' },
+            { num: '2', title: 'Scope in Chat', sub: 'Frugal Flash-Lite scoping' },
+            { num: '3', title: 'Hydrogen Notebook', sub: 'High-reasoning multi-cell code' },
+            { num: '4', title: 'Sync & Run CI', sub: 'Actions CPU or Colab run' },
+            { num: '5', title: 'Publish Proof', sub: 'Live case study & portfolio' },
           ].map((s) => (
             <div
               key={s.num}
-              className="border border-[var(--border)] bg-[var(--bg)] rounded-[5px] px-3 py-2 space-y-0.5 min-w-0"
+              className="border border-[var(--border)] bg-[var(--bg)] rounded-[6px] px-3 py-2 space-y-0.5 min-w-0"
             >
               <div className="font-mono text-[11px] font-semibold text-[var(--accent-text)]">
-                STEP {s.num} · {s.title}
+                {s.num}. {s.title}
               </div>
-              <div className="font-sans text-[12px] text-[var(--muted)] leading-snug">
+              <div className="font-sans text-[11.5px] text-[var(--muted)] leading-snug truncate">
                 {s.sub}
               </div>
             </div>
@@ -485,328 +674,640 @@ export default function ProblemsRadarView({
         </div>
       </section>
 
-      {/* Primary Section A: Define Your Own Business Problem */}
-      <section className="border border-[var(--accent)]/40 bg-[var(--surface)] rounded-[6px] p-4 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-text)]">
-              Bring Your Own Business Case
-            </div>
-            <h3 className="font-serif text-[20px] font-medium text-[var(--fg)]">
-              Define Your Own Business Problem
-            </h3>
-            <p className="font-sans text-[13px] text-[var(--muted)]">
-              Describe what your team needs solved. SignalDesk tailors starter code, recommends open-source Python stacks, and opens Step 2 Brainstorming immediately.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          <input
-            type="text"
-            value={customTitle}
-            onChange={(e) => setCustomTitle(e.target.value)}
-            placeholder="Problem title (e.g. Redact PII from company logs before sending to LLM)"
-            className="w-full min-h-[42px] px-3 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-sans text-[13px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-          />
-          <input
-            type="text"
-            value={customLibs}
-            onChange={(e) => setCustomLibs(e.target.value)}
-            placeholder="Optional libraries/stack (e.g. presidio-analyzer, spacy, duckdb)"
-            className="w-full min-h-[42px] px-3 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-mono text-[12px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-          />
-        </div>
-
-        <textarea
-          value={customStatement}
-          onChange={(e) => setCustomStatement(e.target.value)}
-          rows={3}
-          placeholder="Describe the engineering bottleneck, real-world constraints (latency, privacy, budget, accuracy), and what a measurable win looks like…"
-          className="w-full px-3 py-2.5 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-sans text-[13px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-        />
-
-        <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="url"
-            value={customUrl}
-            onChange={(e) => setCustomUrl(e.target.value)}
-            placeholder="Optional public HTTPS reference URL (docs, GitHub issue, paper — verified live)"
-            className="flex-1 min-h-[42px] px-3 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-mono text-[12px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-          />
+      {/* Primary Mode Toggle: Level-Up Mode vs Real-World Discover */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div className="inline-flex rounded-[6px] border border-[var(--border)] bg-[var(--surface)] p-1 gap-1">
           <button
             type="button"
-            onClick={() => void handleStartCustomSubmit()}
-            disabled={startingCustom}
-            className="cursor-pointer min-h-[44px] px-4 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-50 rounded-[5px] font-sans text-[13.5px] font-medium inline-flex items-center justify-center gap-2 shrink-0"
+            onClick={() => setRadarMode('levelup')}
+            className={`cursor-pointer px-4 py-2 rounded-[5px] font-sans text-[13px] font-medium flex items-center gap-2 transition-all ${
+              radarMode === 'levelup'
+                ? 'bg-[var(--fg)] text-[var(--bg)] shadow-sm'
+                : 'text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
           >
-            {startingCustom ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Building Lab &amp; Starter Code…</span>
-              </>
-            ) : (
-              <>
-                <span>Create Lab &amp; Brainstorm</span>
-                <ArrowRight className="w-4 h-4" />
-              </>
-            )}
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            <span>Level-Up Mode (AI Career Advisor)</span>
           </button>
-        </div>
-      </section>
-
-      {/* Primary Section B: Discovery Search & Topic Composer */}
-      <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4">
-        <div className="space-y-1">
-          <h3 className="font-serif text-[20px] font-medium text-[var(--fg)]">
-            Or Discover Real Engineering Problems (10–16 Scored Candidates)
-          </h3>
-          <p className="font-sans text-[13px] text-[var(--muted)]">
-            Uses free Gemini Google Search grounding alongside Stack Exchange, GitHub, Ask HN, and arXiv to surface real production use cases — automatically filtering out generic public announcements, launches, press releases, and library bugs.
-          </p>
-        </div>
-
-        {/* Main Search Row */}
-        <div className="flex flex-col sm:flex-row gap-2">
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-[var(--muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !scanning) {
-                  void onScanProblems(searchQuery, true);
-                }
-              }}
-              placeholder="e.g. redact PII from company logs before LLM, PDF table extraction…"
-              className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-            />
-          </div>
-
           <button
             type="button"
-            onClick={() => void onScanProblems(searchQuery, true)}
-            disabled={scanning}
-            className="cursor-pointer min-h-[44px] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 rounded-[5px] font-sans text-[13.5px] font-medium inline-flex items-center justify-center gap-2 shrink-0"
+            onClick={() => setRadarMode('discover')}
+            className={`cursor-pointer px-4 py-2 rounded-[5px] font-sans text-[13px] font-medium flex items-center gap-2 transition-all ${
+              radarMode === 'discover'
+                ? 'bg-[var(--fg)] text-[var(--bg)] shadow-sm'
+                : 'text-[var(--muted)] hover:text-[var(--fg)]'
+            }`}
           >
-            {scanning ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span>Scanning APIs…</span>
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4" />
-                <span>Scan Problems</span>
-              </>
-            )}
+            <Radar className="w-4 h-4" />
+            <span>Real-World Discover (Reddit, HN, GitHub)</span>
           </button>
         </div>
 
-        {/* Open Custom Topics + Editable Presets */}
-        <div className="space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-[11.5px] text-[var(--muted)]">
-              Topics ({activeTopics.length > 0 ? activeTopics.length : 'using query or default'})
+        {careerAdvisorMeta && (
+          <div className="font-mono text-[11.5px] text-[var(--muted)] flex items-center gap-1.5 self-center sm:self-auto">
+            <Globe className="w-3.5 h-3.5 text-emerald-500" />
+            <span>
+              Grounded via Google Search ({careerAdvisorMeta.verifiedSourceCount} verified sources)
             </span>
-            <button
-              type="button"
-              onClick={() => setShowFilters((v) => !v)}
-              className="cursor-pointer min-h-[36px] px-2.5 py-1 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[4px] font-mono text-[11.5px] text-[var(--fg)] inline-flex items-center gap-1.5"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Sources &amp; Min Score ({scanConfig.minScore ?? 50})</span>
-            </button>
-          </div>
-
-          {/* Preset toggles */}
-          <div className="flex flex-wrap gap-1.5">
-            {DOMAIN_PRESETS.map((preset) => {
-              const selected = activeTopics.some(
-                (t) => t.toLowerCase() === preset.label.toLowerCase(),
-              );
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => toggleTopic(preset.label)}
-                  className={`cursor-pointer min-h-[36px] px-2.5 py-1 rounded-[4px] border font-sans text-[12px] transition-colors ${
-                    selected
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
-                      : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Custom Topic Adder */}
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={topicInput}
-              onChange={(e) => setTopicInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleAddCustomTopic();
-                }
-              }}
-              placeholder="Add any custom topic (e.g. HIPAA log scrubbing, OCR invoices)…"
-              className="flex-1 min-w-[200px] min-h-[40px] px-3 py-1.5 bg-[var(--bg)] border border-[var(--border)] rounded-[4px] font-sans text-[12.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-            />
-            <button
-              type="button"
-              onClick={handleAddCustomTopic}
-              className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[4px] font-mono text-[12px] text-[var(--fg)]"
-            >
-              + Add Topic
-            </button>
-          </div>
-
-          {/* Active custom topics not in presets */}
-          {activeTopics.filter(
-            (t) => !DOMAIN_PRESETS.some((p) => p.label.toLowerCase() === t.toLowerCase()),
-          ).length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {activeTopics
-                .filter(
-                  (t) => !DOMAIN_PRESETS.some((p) => p.label.toLowerCase() === t.toLowerCase()),
-                )
-                .map((topic) => (
-                  <button
-                    key={topic}
-                    type="button"
-                    onClick={() => toggleTopic(topic)}
-                    className="cursor-pointer min-h-[32px] px-2.5 py-1 border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] rounded-[4px] font-mono text-[11.5px] inline-flex items-center gap-1.5"
-                  >
-                    <span>{topic}</span>
-                    <X className="w-3 h-3" />
-                  </button>
-                ))}
-            </div>
-          )}
-        </div>
-
-        {/* Collapsible Sources & Min Score Controls */}
-        {showFilters && (
-          <div className="border-t border-[var(--border)] pt-3 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 font-sans text-[13px]">
-              {[
-                { key: 'enableStackOverflow', label: 'Stack Exchange (SO, AI, DS, SE)' },
-                { key: 'enableGitHubIssues', label: 'GitHub Non-Bug Discussions' },
-                { key: 'enableHackerNews', label: 'Ask HN (Algolia Q&A only)' },
-                { key: 'enableArxiv', label: 'arXiv (tagged research signal)' },
-                { key: 'enableGeminiSearchSupplement', label: 'Gemini Google Search (Free Grounding)' },
-              ].map((src) => {
-                const checked = Boolean(scanConfig[src.key as keyof ProblemRadarScanConfig]);
-                return (
-                  <label
-                    key={src.key}
-                    className="flex items-center gap-2 min-h-[36px] cursor-pointer text-[var(--fg)]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) =>
-                        onChangeScanConfig({
-                          ...scanConfig,
-                          [src.key]: e.target.checked,
-                        })
-                      }
-                      className="w-4 h-4 accent-[var(--accent)]"
-                    />
-                    <span>{src.label}</span>
-                  </label>
-                );
-              })}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="font-mono text-[12px] text-[var(--muted)]">
-                Minimum absolute score to show:{' '}
-                <strong className="text-[var(--fg)] tabular-nums">
-                  {scanConfig.minScore ?? 50}/100
-                </strong>
-              </label>
-              <input
-                type="range"
-                min={0}
-                max={85}
-                step={5}
-                value={scanConfig.minScore ?? 50}
-                onChange={(e) =>
-                  onChangeScanConfig({
-                    ...scanConfig,
-                    minScore: Number(e.target.value),
-                  })
-                }
-                className="w-44 accent-[var(--accent)]"
-              />
-            </div>
           </div>
         )}
-      </section>
+      </div>
 
-      {/* Scan Telemetry & Filtered-Out Audit Drawer */}
-      {scanStats && (
-        <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] px-4 py-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11.5px] text-[var(--muted)]">
-            <div className="break-words">
-              Fetched {scanStats.rawFetched} · Verified {scanStats.verifiedCount} · Shown{' '}
-              <strong className="text-[var(--fg)]">{scanStats.visibleCount}</strong> (≥
-              {scanStats.minScoreThreshold}) · Filtered {scanStats.ruleFilteredCount} by rule,{' '}
-              {scanStats.modelFilteredCount} by model · {scanStats.modelUsed}
-            </div>
-            {filteredOut.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setShowFilteredAudit((v) => !v)}
-                className="cursor-pointer inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline shrink-0"
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span>
-                  Filtered Out ({filteredOut.length})
-                </span>
-              </button>
-            )}
-          </div>
-
-          {showFilteredAudit && filteredOut.length > 0 && (
-            <div className="border-t border-[var(--border)] pt-2.5 max-h-60 overflow-y-auto space-y-1.5">
-              {filteredOut.map((item) => (
-                <div
-                  key={item.id}
-                  className="text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1 border-b border-[var(--border)]/60 last:border-b-0"
-                >
-                  <div className="min-w-0">
-                    <a
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-[var(--fg)] hover:text-[var(--accent-text)] hover:underline break-words"
-                    >
-                      {item.title}
-                    </a>
-                    <span className="font-mono text-[11px] text-[var(--muted)] ml-2">
-                      ({item.platform})
-                    </span>
-                  </div>
-                  <span className="font-mono text-[11px] text-amber-700 dark:text-amber-400 shrink-0">
-                    [{item.layer}] {item.rule}
+      {/* ================================================================= */}
+      {/* MODE A: LEVEL-UP CAREER ADVISOR (Dynamic Profile & Database-Driven) */}
+      {/* ================================================================= */}
+      {radarMode === 'levelup' && (
+        <div className="space-y-5">
+          {/* Dynamic Profile Grounding Banner */}
+          <section className="rounded-[8px] border border-[var(--accent)]/40 bg-[var(--surface)] p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1.5 max-w-3xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-text)] font-semibold flex items-center gap-1">
+                    <Target className="w-3.5 h-3.5" />
+                    <span>Career Acceleration · {careerProfile.targetRole}</span>
+                  </span>
+                  <span className="text-[var(--border)] font-mono">|</span>
+                  <span className="font-mono text-[11.5px] text-[var(--muted)]">
+                    Current: {careerProfile.currentRole}
                   </span>
                 </div>
-              ))}
+                <h3 className="font-serif text-[22px] font-medium text-[var(--fg)]">
+                  Turn Production Bottlenecks into Defensible Interview Proof
+                </h3>
+                <p className="font-sans text-[13.5px] text-[var(--muted)] leading-relaxed">
+                  {careerProfile.experienceSummary}
+                </p>
+                {careerProfile.targetCompanies && careerProfile.targetCompanies.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[12px] font-mono text-[var(--muted)]">
+                    <span className="font-semibold text-[var(--fg)]">Target Companies:</span>
+                    {careerProfile.targetCompanies.map((c) => (
+                      <span
+                        key={c}
+                        className="px-2 py-0.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileForm(careerProfile);
+                  setShowProfileEditor((v) => !v);
+                }}
+                className="cursor-pointer min-h-[38px] px-3 py-1.5 border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-90 rounded-[5px] font-mono text-[11.5px] font-medium inline-flex items-center gap-1.5 shrink-0"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>{showProfileEditor ? 'Close Target Editor' : 'Customize Target & Topics'}</span>
+              </button>
+            </div>
+
+            {/* Inline Database Profile & Topic Customizer Drawer */}
+            {showProfileEditor && (
+              <div className="border-t border-[var(--border)] pt-4 space-y-4 bg-[var(--bg)] -mx-5 -mb-5 p-5 rounded-b-[8px]">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-sans text-[14px] font-semibold text-[var(--fg)] flex items-center gap-1.5">
+                    <Save className="w-4 h-4 text-[var(--accent)]" />
+                    <span>Database-Driven Career Profile &amp; Topics (Zero Hardcoding)</span>
+                  </h4>
+                  <span className="font-mono text-[11px] text-[var(--muted)]">
+                    Stored in Firestore systemSettings
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[11px] text-[var(--muted)]">
+                      Engineer Name:
+                    </label>
+                    <input
+                      type="text"
+                      value={profileForm.engineerName}
+                      onChange={(e) =>
+                        setProfileForm((p) => ({ ...p, engineerName: e.target.value }))
+                      }
+                      className="w-full min-h-[38px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[13px] text-[var(--fg)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[11px] text-[var(--muted)]">
+                      Current Role &amp; Company:
+                    </label>
+                    <input
+                      type="text"
+                      value={profileForm.currentRole}
+                      onChange={(e) =>
+                        setProfileForm((p) => ({ ...p, currentRole: e.target.value }))
+                      }
+                      className="w-full min-h-[38px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[13px] text-[var(--fg)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[11px] text-[var(--muted)]">
+                      Target Senior Role:
+                    </label>
+                    <input
+                      type="text"
+                      value={profileForm.targetRole}
+                      onChange={(e) =>
+                        setProfileForm((p) => ({ ...p, targetRole: e.target.value }))
+                      }
+                      className="w-full min-h-[38px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[13px] text-[var(--fg)]"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block font-mono text-[11px] text-[var(--muted)]">
+                      Target Companies (comma-separated):
+                    </label>
+                    <input
+                      type="text"
+                      value={(profileForm.targetCompanies || []).join(', ')}
+                      onChange={(e) =>
+                        setProfileForm((p) => ({
+                          ...p,
+                          targetCompanies: e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        }))
+                      }
+                      className="w-full min-h-[38px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[13px] text-[var(--fg)]"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block font-mono text-[11px] text-[var(--muted)]">
+                    Experience &amp; Foundation Summary:
+                  </label>
+                  <textarea
+                    value={profileForm.experienceSummary}
+                    onChange={(e) =>
+                      setProfileForm((p) => ({ ...p, experienceSummary: e.target.value }))
+                    }
+                    rows={2}
+                    className="w-full p-2.5 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[13px] text-[var(--fg)]"
+                  />
+                </div>
+
+                {/* Manage Focus Topics */}
+                <div className="space-y-2 border-t border-[var(--border)] pt-3">
+                  <label className="block font-mono text-[11px] text-[var(--muted)] uppercase tracking-wider">
+                    Dynamic Domain Topics ({profileForm.domainTopics?.length || 0}):
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto">
+                    {(profileForm.domainTopics || []).map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-start justify-between gap-2 p-2 rounded-[4px] border border-[var(--border)] bg-[var(--surface)] text-[12px]"
+                      >
+                        <div className="min-w-0">
+                          <strong className="block text-[var(--fg)] font-medium truncate">
+                            {t.label}
+                          </strong>
+                          <span className="text-[var(--muted)] text-[11px] line-clamp-1">
+                            {t.focusHint}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTopic(t.id)}
+                          className="cursor-pointer text-[var(--muted)] hover:text-red-500 shrink-0 p-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Add New Custom Topic */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
+                    <input
+                      type="text"
+                      placeholder="Topic label (e.g. CUDA / Triton)"
+                      value={newTopicLabel}
+                      onChange={(e) => setNewTopicLabel(e.target.value)}
+                      className="min-h-[36px] px-2.5 py-1 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[12.5px] text-[var(--fg)]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Focus hint (e.g. FlashAttention kernels)"
+                      value={newTopicHint}
+                      onChange={(e) => setNewTopicHint(e.target.value)}
+                      className="min-h-[36px] px-2.5 py-1 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[12.5px] text-[var(--fg)]"
+                    />
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Target skill (e.g. GPU optimization)"
+                        value={newTopicSkill}
+                        onChange={(e) => setNewTopicSkill(e.target.value)}
+                        className="flex-1 min-h-[36px] px-2.5 py-1 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-sans text-[12.5px] text-[var(--fg)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddNewTopic}
+                        className="cursor-pointer px-3 py-1 bg-[var(--fg)] text-[var(--bg)] rounded-[4px] font-mono text-[11px] shrink-0"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setShowProfileEditor(false)}
+                    className="cursor-pointer px-4 py-2 border border-[var(--border)] rounded-[4px] font-mono text-[12px] text-[var(--muted)]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveProfileChanges()}
+                    disabled={savingProfile}
+                    className="cursor-pointer px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 rounded-[4px] font-sans text-[12.5px] font-medium inline-flex items-center gap-1.5"
+                  >
+                    {savingProfile ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    <span>Save to Database</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* AI Domain Focus Selection Chips (Loaded Dynamically) */}
+            <div className="space-y-2 pt-2 border-t border-[var(--border)]">
+              <label className="block font-mono text-[11.5px] text-[var(--muted)] uppercase tracking-wider">
+                Select Active Focus Areas ({selectedDomains.length} selected):
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {activeDomains.map((domain) => {
+                  const isSelected = selectedDomains.includes(domain.label);
+                  return (
+                    <button
+                      key={domain.id}
+                      type="button"
+                      onClick={() => toggleDomain(domain.label)}
+                      className={`cursor-pointer text-left p-3 rounded-[6px] border transition-all ${
+                        isSelected
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]/20 text-[var(--fg)] shadow-xs'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-sans text-[13px] font-semibold text-[var(--fg)] truncate">
+                          {domain.label}
+                        </span>
+                        {isSelected ? (
+                          <Check className="w-3.5 h-3.5 text-[var(--accent-text)] shrink-0" />
+                        ) : null}
+                      </div>
+                      <p className="font-sans text-[11.5px] text-[var(--muted)] mt-1 leading-snug line-clamp-2">
+                        {domain.focusHint}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Custom Career Goal & Scan Action */}
+            <div className="space-y-1.5 pt-2">
+              <label className="block font-mono text-[11.5px] text-[var(--muted)]">
+                Specific Target Topic or Challenge (Optional):
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={customGoal}
+                  onChange={(e) => setCustomGoal(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !scanningCareerAdvisor) {
+                      void handleRunLevelUpScan();
+                    }
+                  }}
+                  placeholder="e.g. Multi-column financial PDF table extraction, LangGraph cyclic state recovery, Text-to-SQL schema routing…"
+                  className="flex-1 min-h-[44px] px-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleRunLevelUpScan()}
+                  disabled={scanningCareerAdvisor}
+                  className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-50 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-opacity"
+                >
+                  {scanningCareerAdvisor ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Consulting Gemini Google Search…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 text-amber-500" />
+                      <span>Recommend Level-Up Problems</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODE B: REAL-WORLD DISCOVER (Reddit, HN, GitHub, StackExchange) */}
+      {/* ================================================================= */}
+      {radarMode === 'discover' && (
+        <div className="space-y-5">
+          {/* Custom Problem Form */}
+          <section className="border border-[var(--accent)]/40 bg-[var(--surface)] rounded-[8px] p-5 space-y-3">
+            <div className="space-y-0.5">
+              <div className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-text)] font-semibold">
+                Bring Your Own Bottleneck
+              </div>
+              <h3 className="font-serif text-[20px] font-medium text-[var(--fg)]">
+                Define Your Own Engineering Problem
+              </h3>
+              <p className="font-sans text-[13px] text-[var(--muted)]">
+                Frame a recurring real-world problem. SignalDesk tailors starter code, recommends open-source Python stacks, and launches Split-View Studio immediately.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <input
+                type="text"
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                placeholder="Problem title (e.g. Redact PII from multi-tenant logs before LLM)"
+                className="w-full min-h-[42px] px-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+              />
+              <input
+                type="text"
+                value={customLibs}
+                onChange={(e) => setCustomLibs(e.target.value)}
+                placeholder="Optional libraries (e.g. presidio-analyzer, duckdb, spacy)"
+                className="w-full min-h-[42px] px-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-mono text-[12px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+
+            <textarea
+              value={customStatement}
+              onChange={(e) => setCustomStatement(e.target.value)}
+              rows={3}
+              placeholder="Describe the engineering bottleneck, constraints (latency, memory, recall), and how a fair benchmark compares baseline vs candidate…"
+              className="w-full px-3.5 py-2.5 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+            />
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="url"
+                value={customUrl}
+                onChange={(e) => setCustomUrl(e.target.value)}
+                placeholder="Optional public HTTPS reference URL (GitHub issue, arXiv, docs)"
+                className="flex-1 min-h-[42px] px-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-mono text-[12px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+              />
+              <button
+                type="button"
+                onClick={() => void handleStartCustomSubmit()}
+                disabled={startingCustom}
+                className="cursor-pointer min-h-[44px] px-5 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-50 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-opacity"
+              >
+                {startingCustom ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Building Lab…</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Create Lab &amp; Launch Studio</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </div>
+          </section>
+
+          {/* Scanner Controls (Reddit + HN + GitHub + StackExchange) */}
+          <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !scanning) {
+                      void onScanProblems(searchQuery);
+                    }
+                  }}
+                  placeholder="Filter or search practitioner problems across Reddit, HN, GitHub, and arXiv…"
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void onScanProblems(searchQuery, true)}
+                disabled={scanning}
+                className="cursor-pointer min-h-[44px] px-5 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-50 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-opacity"
+              >
+                {scanning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Scanning Communities…</span>
+                  </>
+                ) : (
+                  <>
+                    <Search className="w-4 h-4" />
+                    <span>Scan Problems</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Topic Presets & Filters */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[11.5px] text-[var(--muted)]">
+                  Topics ({activeTopics.length > 0 ? activeTopics.length : 'using defaults'})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowFilters((v) => !v)}
+                  className="cursor-pointer min-h-[34px] px-2.5 py-1 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[5px] font-mono text-[11.5px] text-[var(--fg)] inline-flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Sources &amp; Min Score ({scanConfig.minScore ?? 35})</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {DOMAIN_PRESETS.map((preset) => {
+                  const selected = activeTopics.some(
+                    (t) => t.toLowerCase() === preset.label.toLowerCase(),
+                  );
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => toggleTopic(preset.label)}
+                      className={`cursor-pointer min-h-[34px] px-2.5 py-1 rounded-[5px] border font-sans text-[12px] transition-colors ${
+                        selected
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-medium'
+                          : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={topicInput}
+                  onChange={(e) => setTopicInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomTopic();
+                    }
+                  }}
+                  placeholder="Add custom topic (e.g. invoice OCR, HIPAA logs, Triton kernels)…"
+                  className="flex-1 min-w-[200px] min-h-[38px] px-3 py-1.5 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-sans text-[12.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCustomTopic}
+                  className="cursor-pointer min-h-[38px] px-3 py-1.5 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[5px] font-mono text-[12px] text-[var(--fg)]"
+                >
+                  + Add Topic
+                </button>
+              </div>
+            </div>
+
+            {/* Collapsible Source Controls */}
+            {showFilters && (
+              <div className="border-t border-[var(--border)] pt-3 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 font-sans text-[13px]">
+                  {[
+                    { key: 'enableReddit', label: 'Reddit Free API (r/MachineLearning, r/LocalLLaMA)' },
+                    { key: 'enableHackerNews', label: 'Hacker News (Postmortems & Benchmarks)' },
+                    { key: 'enableGitHubIssues', label: 'GitHub Discussions & Benchmarks' },
+                    { key: 'enableArxiv', label: 'arXiv (Research Gap Signals)' },
+                    { key: 'enableStackOverflow', label: 'Stack Exchange (SO, AI, DS, SE)' },
+                    { key: 'enableGeminiSearchSupplement', label: 'Gemini Google Search (Hackathons)' },
+                  ].map((src) => {
+                    const checked = scanConfig[src.key as keyof ProblemRadarScanConfig] !== false;
+                    return (
+                      <label
+                        key={src.key}
+                        className="flex items-center gap-2 min-h-[34px] cursor-pointer text-[var(--fg)]"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            onChangeScanConfig({
+                              ...scanConfig,
+                              [src.key]: e.target.checked,
+                            })
+                          }
+                          className="w-4 h-4 accent-[var(--accent)]"
+                        />
+                        <span>{src.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="font-mono text-[12px] text-[var(--muted)]">
+                    Minimum score threshold:{' '}
+                    <strong className="text-[var(--fg)] tabular-nums">
+                      {scanConfig.minScore ?? 35}/100
+                    </strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={85}
+                    step={5}
+                    value={scanConfig.minScore ?? 35}
+                    onChange={(e) =>
+                      onChangeScanConfig({
+                        ...scanConfig,
+                        minScore: Number(e.target.value),
+                      })
+                    }
+                    className="w-44 accent-[var(--accent)]"
+                  />
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Scan Telemetry */}
+          {scanStats && (
+            <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] px-4 py-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11.5px] text-[var(--muted)]">
+                <div className="break-words">
+                  Fetched {scanStats.rawFetched} · Verified {scanStats.verifiedCount} · Shown{' '}
+                  <strong className="text-[var(--fg)]">{scanStats.visibleCount}</strong> (≥
+                  {scanStats.minScoreThreshold}) · Filtered {scanStats.ruleFilteredCount + scanStats.modelFilteredCount} noise · {scanStats.modelUsed}
+                </div>
+                {filteredOut.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFilteredAudit((v) => !v)}
+                    className="cursor-pointer inline-flex items-center gap-1 text-[var(--accent-text)] hover:underline shrink-0"
+                  >
+                    <Filter className="w-3.5 h-3.5" />
+                    <span>Filtered Out ({filteredOut.length})</span>
+                  </button>
+                )}
+              </div>
+
+              {showFilteredAudit && filteredOut.length > 0 && (
+                <div className="border-t border-[var(--border)] pt-2.5 max-h-60 overflow-y-auto space-y-1.5">
+                  {filteredOut.map((item) => (
+                    <div
+                      key={item.id}
+                      className="text-[12px] flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-1 border-b border-[var(--border)]/60 last:border-b-0"
+                    >
+                      <div className="min-w-0">
+                        <a
+                          href={item.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[var(--fg)] hover:text-[var(--accent-text)] hover:underline break-words"
+                        >
+                          {item.title}
+                        </a>
+                        <span className="font-mono text-[11px] text-[var(--muted)] ml-2">
+                          ({item.platform})
+                        </span>
+                      </div>
+                      <span className="font-mono text-[11px] text-amber-700 dark:text-amber-400 shrink-0">
+                        [{item.layer}] {item.rule}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Latest Scan vs Saved Backlog Switcher */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+      {/* Results Header: Ranked vs Saved Backlog */}
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2 pt-2">
         <div className="flex items-center gap-4 font-sans text-[13.5px]">
           <button
             type="button"
@@ -817,7 +1318,7 @@ export default function ProblemsRadarView({
                 : 'text-[var(--muted)] hover:text-[var(--fg)]'
             }`}
           >
-            Ranked Results ({problems.length})
+            Ranked Problems ({problems.length})
           </button>
           <button
             type="button"
@@ -835,14 +1336,18 @@ export default function ProblemsRadarView({
 
       {/* Results List */}
       {displayedProblems.length === 0 ? (
-        <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-6 text-center space-y-2">
-          <p className="font-sans text-[14px] font-medium text-[var(--fg)]">
+        <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-8 text-center space-y-3">
+          <p className="font-sans text-[14.5px] font-medium text-[var(--fg)]">
             {listView === 'saved'
-              ? 'No saved problems yet.'
-              : 'Pick a topic or type a real problem above, then click Scan Problems.'}
+              ? 'No saved problems in backlog yet.'
+              : radarMode === 'levelup'
+                ? 'Select your focus areas above and click "Recommend Level-Up Problems" to consult Gemini Google Search.'
+                : 'Pick a topic or type a query above, then click Scan Problems.'}
           </p>
-          <p className="font-sans text-[12.5px] text-[var(--muted)]">
-            Every result is fetched from official APIs, filtered against library-bug noise, verified for URL-to-problem alignment, and scored on 7 dimensions.
+          <p className="font-sans text-[13px] text-[var(--muted)] max-w-lg mx-auto">
+            {radarMode === 'levelup'
+              ? 'Every problem statement includes an interview speaking defense script and resume bullet point ready for your portfolio.'
+              : 'Pulls verified practitioner discussions and benchmarks from Reddit, Hacker News, GitHub, and arXiv.'}
           </p>
         </div>
       ) : (
@@ -851,7 +1356,7 @@ export default function ProblemsRadarView({
 
       {/* Hidden Below Threshold Drawer */}
       {listView === 'scan' && hiddenBelowThreshold.length > 0 && (
-        <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-3">
+        <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-4 space-y-3">
           <button
             type="button"
             onClick={() => setShowHiddenLow((v) => !v)}
@@ -859,7 +1364,7 @@ export default function ProblemsRadarView({
           >
             <span>
               Hidden below score threshold ({hiddenBelowThreshold.length} candidates &lt;{' '}
-              {scanStats?.minScoreThreshold ?? scanConfig.minScore ?? 50})
+              {scanStats?.minScoreThreshold ?? scanConfig.minScore ?? 35})
             </span>
             {showHiddenLow ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </button>

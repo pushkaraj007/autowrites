@@ -7,6 +7,7 @@ import {
   SEED_SITE_CONTENT,
 } from '../../src/data/seedData.ts';
 import type {
+  CareerLevelUpProfile,
   FilteredOutItem,
   PriorArtLink,
   ProblemCandidate,
@@ -512,66 +513,171 @@ async function fetchHackerNewsProblems(hnQueries: string[]): Promise<RawOfficial
   const out: RawOfficialItem[] = [];
   const oneEightyDaysAgoSec = Math.floor((Date.now() - 180 * 86_400_000) / 1000);
 
-  for (const term of hnQueries.slice(0, 2)) {
-    const cleanTerm = term.trim() || 'RAG OR PDF extraction OR PII redaction OR text-to-sql';
-    const params = new URLSearchParams({
-      query: cleanTerm,
-      tags: 'ask_hn',
-      numericFilters: `created_at_i>${oneEightyDaysAgoSec},num_comments>1`,
-      hitsPerPage: '16',
-    });
+  // Query both Ask HN and high-signal engineering stories (production outages, benchmarks, postmortems)
+  const tagsList = ['ask_hn', 'story'];
+  for (const tag of tagsList) {
+    for (const term of hnQueries.slice(0, 2)) {
+      const cleanTerm =
+        tag === 'story'
+          ? `${term.trim() || 'production'} (bottleneck OR failure OR postmortem OR benchmark OR latency)`
+          : term.trim() || 'RAG OR PDF extraction OR PII redaction OR text-to-sql';
+      const params = new URLSearchParams({
+        query: cleanTerm,
+        tags: tag,
+        numericFilters: `created_at_i>${oneEightyDaysAgoSec},num_comments>2,points>15`,
+        hitsPerPage: '12',
+      });
 
+      try {
+        const res = await fetch(`https://hn.algolia.com/api/v1/search?${params}`, {
+          headers: { Accept: 'application/json', 'User-Agent': 'PushkarajLab-ProblemRadar/2.0' },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          hits?: Array<{
+            objectID?: string;
+            title?: string;
+            story_text?: string;
+            created_at?: string;
+            points?: number;
+            num_comments?: number;
+            _tags?: string[];
+          }>;
+        };
+
+        for (const hit of data.hits || []) {
+          if (!hit.objectID || !hit.title) continue;
+          const discussionUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
+          const cleanTitle = anonymizeText(decodeHtmlEntities(hit.title));
+          const excerpt = hit.story_text
+            ? anonymizeText(decodeHtmlEntities(hit.story_text)).slice(0, 360)
+            : undefined;
+          const preScore = computeDeterministicPreScore({
+            platform: 'hackernews',
+            title: cleanTitle,
+            createdAt: hit.created_at,
+            reactions: hit.points ?? 0,
+            comments: hit.num_comments ?? 0,
+            tags: hit._tags || [],
+          });
+
+          out.push({
+            id: `hn_${hit.objectID}`,
+            platform: 'hackernews',
+            signalKind: 'practitioner_need',
+            url: discussionUrl,
+            title: cleanTitle,
+            apiExcerpt: excerpt,
+            createdAt: hit.created_at,
+            reactions: hit.points ?? 0,
+            comments: hit.num_comments ?? 0,
+            labels: [tag],
+            tags: (hit._tags || []).filter((t) => !t.startsWith('author_')).slice(0, 4),
+            preScore,
+          });
+        }
+      } catch {
+        // Skip transient error
+      }
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Free Reddit JSON search over r/MachineLearning, r/LocalLLaMA, and r/datascience.
+ * 100% free, zero authentication required, directly finds production challenges & benchmarks.
+ */
+async function fetchRedditProductionProblems(queries: string[]): Promise<RawOfficialItem[]> {
+  const out: RawOfficialItem[] = [];
+  const subreddits = 'MachineLearning+LocalLLaMA+datascience';
+  const queryTerms = queries.slice(0, 2).map((q) => q.trim()).filter(Boolean);
+  const searchQueries =
+    queryTerms.length > 0
+      ? queryTerms
+      : ['production bottleneck OR latency spike OR benchmark', 'hackathon challenge OR RAG failure'];
+
+  for (const q of searchQueries) {
     try {
-      const res = await fetch(`https://hn.algolia.com/api/v1/search?${params}`, {
-        headers: { Accept: 'application/json', 'User-Agent': 'PushkarajLab-ProblemRadar/2.0' },
+      const url = `https://www.reddit.com/r/${subreddits}/search.json?q=${encodeURIComponent(
+        q,
+      )}&restrict_sr=1&sort=top&t=year&limit=15`;
+      const res = await fetch(url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) PushkarajLab-ProblemRadar/2.0',
+          Accept: 'application/json',
+        },
         signal: AbortSignal.timeout(6500),
       });
       if (!res.ok) continue;
       const data = (await res.json()) as {
-        hits?: Array<{
-          objectID?: string;
-          title?: string;
-          story_text?: string;
-          created_at?: string;
-          points?: number;
-          num_comments?: number;
-          _tags?: string[];
-        }>;
+        data?: {
+          children?: Array<{
+            data?: {
+              id?: string;
+              title?: string;
+              selftext?: string;
+              permalink?: string;
+              ups?: number;
+              num_comments?: number;
+              created_utc?: number;
+              subreddit?: string;
+            };
+          }>;
+        };
       };
 
-      for (const hit of data.hits || []) {
-        if (!hit.objectID || !hit.title) continue;
-        const discussionUrl = `https://news.ycombinator.com/item?id=${hit.objectID}`;
-        const cleanTitle = anonymizeText(decodeHtmlEntities(hit.title));
-        const excerpt = hit.story_text
-          ? anonymizeText(decodeHtmlEntities(hit.story_text)).slice(0, 360)
+      for (const child of data.data?.children || []) {
+        const post = child.data;
+        if (!post?.id || !post.title || !post.permalink) continue;
+        if ((post.ups ?? 0) < 5 || (post.num_comments ?? 0) < 2) continue;
+        const cleanTitle = anonymizeText(decodeHtmlEntities(post.title));
+        const cleanExcerpt = post.selftext
+          ? anonymizeText(decodeHtmlEntities(post.selftext)).slice(0, 400)
           : undefined;
-        const preScore = computeDeterministicPreScore({
-          platform: 'hackernews',
-          title: cleanTitle,
-          createdAt: hit.created_at,
-          reactions: hit.points ?? 0,
-          comments: hit.num_comments ?? 0,
-          tags: hit._tags || [],
-        });
+        const fullUrl = `https://www.reddit.com${post.permalink}`;
+        const tags = Array.from(
+          new Set([
+            'reddit',
+            post.subreddit || 'ml',
+            ...inferStackTagsFromText(`${cleanTitle} ${cleanExcerpt || ''}`),
+          ]),
+        );
+
+        const preScore = Math.min(
+          95,
+          Math.max(
+            30,
+            Math.round(
+              Math.log10(Math.max(1, post.ups ?? 0)) * 25 +
+                Math.min(25, (post.num_comments ?? 0) * 1.5) +
+                (cleanExcerpt && cleanExcerpt.length > 150 ? 15 : 0),
+            ),
+          ),
+        );
 
         out.push({
-          id: `hn_${hit.objectID}`,
-          platform: 'hackernews',
-          signalKind: 'practitioner_need',
-          url: discussionUrl,
-          title: cleanTitle,
-          apiExcerpt: excerpt,
-          createdAt: hit.created_at,
-          reactions: hit.points ?? 0,
-          comments: hit.num_comments ?? 0,
-          labels: [],
-          tags: (hit._tags || []).filter((t) => !t.startsWith('author_')).slice(0, 4),
+          id: `reddit_${post.id}`,
+          platform: 'reddit',
+          site: `r/${post.subreddit || 'MachineLearning'}`,
+          signalKind: 'practitioner_problem',
+          url: fullUrl,
+          title: cleanTitle.slice(0, 180),
+          apiExcerpt: cleanExcerpt,
+          createdAt: post.created_utc
+            ? new Date(post.created_utc * 1000).toISOString()
+            : new Date().toISOString(),
+          reactions: post.ups,
+          comments: post.num_comments,
+          labels: ['reddit', post.subreddit || 'ml'],
+          tags,
           preScore,
         });
       }
     } catch {
-      // Skip transient error
+      // Ignore network/rate errors gracefully
     }
   }
 
@@ -1058,6 +1164,7 @@ export async function scanAndScoreOfficialProblems(params: {
     gh: config.enableGitHubIssues,
     hn: config.enableHackerNews,
     ax: config.enableArxiv !== false,
+    rd: config.enableReddit !== false,
     gs: config.enableGeminiSearchSupplement,
   });
 
@@ -1088,6 +1195,10 @@ export async function scanAndScoreOfficialProblems(params: {
     if (config.enableArxiv !== false) {
       sourcesQueried.push('arXiv Atom API (research signal)');
       tasks.push(fetchArxivResearchSignals(plan.arxivQueries));
+    }
+    if (config.enableReddit !== false) {
+      sourcesQueried.push('Reddit Free API (r/MachineLearning, r/LocalLLaMA, r/datascience)');
+      tasks.push(fetchRedditProductionProblems(plan.githubQueries.length > 0 ? plan.githubQueries : openTopics));
     }
     if (config.enableGeminiSearchSupplement) {
       sourcesQueried.push('Gemini Search (HEAD-verified)');
@@ -1522,7 +1633,24 @@ export const AI_CAREER_LEVELUP_DOMAINS: Array<{
   },
 ];
 
-function buildEngineerProfileContext(): string {
+function buildEngineerProfileContext(profile?: CareerLevelUpProfile): string {
+  if (profile) {
+    const achievements = (profile.keyAchievements || []).map((a) => `- ${a}`).join('\n');
+    const topics = (profile.domainTopics || [])
+      .map((d) => `- ${d.label}: ${d.focusHint} (Target skill: ${d.targetSkill})`)
+      .join('\n');
+    const companies = (profile.targetCompanies || []).join(', ');
+    return [
+      `ENGINEER: ${profile.engineerName}`,
+      `CURRENT ROLE: ${profile.currentRole}`,
+      `TARGET POSITION: ${profile.targetRole}`,
+      `TARGET COMPANIES: ${companies}`,
+      `EXPERIENCE SUMMARY: ${profile.experienceSummary}`,
+      `KEY PRODUCTION ACHIEVEMENTS:\n${achievements}`,
+      `AVAILABLE DOMAIN TOPICS:\n${topics}`,
+    ].join('\n\n');
+  }
+
   const roles = SEED_CAREER_TIMELINE.map(
     (c) => `- ${c.role} @ ${c.company} (${c.period}): ${c.summary}`,
   ).join('\n');
@@ -1542,6 +1670,7 @@ export async function generateCareerLevelUpProblems(params: {
   ai: GoogleGenAI;
   domainFocus?: string[];
   customGoal?: string;
+  profile?: CareerLevelUpProfile;
 }): Promise<{
   problems: ProblemCandidate[];
   groundedUsed: boolean;
@@ -1550,13 +1679,24 @@ export async function generateCareerLevelUpProblems(params: {
   fallbackNotice?: string;
 }> {
   const models = getConfiguredGeminiModels();
+  const profile = params.profile;
   const focusList = (params.domainFocus || []).filter(Boolean);
   const selectedDomains =
     focusList.length > 0
       ? focusList.join(', ')
-      : AI_CAREER_LEVELUP_DOMAINS.slice(0, 3).map((d) => d.label).join(', ');
+      : profile?.domainTopics && profile.domainTopics.length > 0
+        ? profile.domainTopics.slice(0, 3).map((d) => d.label).join(', ')
+        : AI_CAREER_LEVELUP_DOMAINS.slice(0, 3).map((d) => d.label).join(', ');
   const customGoal = (params.customGoal || '').trim().slice(0, 400);
-  const profileContext = buildEngineerProfileContext();
+  const profileContext = buildEngineerProfileContext(profile);
+  const targetCompanies = (profile?.targetCompanies || [
+    'Anthropic',
+    'Stripe',
+    'Databricks',
+    'OpenAI',
+    'Tier-1 AI Startups',
+  ]).join(', ');
+  const targetRole = profile?.targetRole || 'Senior / Staff AI Systems Engineer';
   const nowIso = new Date().toISOString();
 
   let allowGrounding = true;
@@ -1571,25 +1711,27 @@ export async function generateCareerLevelUpProblems(params: {
     allowGrounding = false;
   }
 
-  const prompt = `You are a Principal AI Engineer & Career Strategist coaching an engineer aiming to level up into top-tier AI Engineer roles and build undeniable, quantifiable proof-of-work projects and technical case studies.
+  const prompt = `You are a Principal AI Systems Architect & Elite Career Strategist preparing a high-caliber engineer to land ${targetRole} positions at top-tier companies (${targetCompanies}).
 
-ENGINEER BACKGROUND & EXISTING WORK (build upward from this foundation—do NOT repeat trivial beginner tutorials):
+ENGINEER BACKGROUND & PRODUCTION FOUNDATION (build upward from this foundation—do NOT repeat beginner tutorial toy problems):
 ${profileContext}
 
-TARGET FOCUS DOMAINS: ${selectedDomains}
-${customGoal ? `SPECIFIC CAREER GOAL / TARGET TOPIC: ${customGoal}` : ''}
+TARGET POSITION: ${targetRole}
+TARGET COMPANIES: ${targetCompanies}
+SELECTED AI DOMAIN FOCUS: ${selectedDomains}
+${customGoal ? `SPECIFIC CANDIDATE OBJECTIVE / CHALLENGE: ${customGoal}` : ''}
 
 ${
   allowGrounding
-    ? 'Use Google Search to ground each recommendation in real, current production bottlenecks, GitHub discussions, arXiv papers, or engineering pain points from 2024–2026.'
-    : 'Recommend concrete, real-world production AI bottlenecks grounded in current open-source engineering practice.'
+    ? 'Use Google Search to ground each recommendation in real, current production bottlenecks, Reddit (r/MachineLearning, r/LocalLLaMA) engineer debates, arXiv benchmark papers, hackathon problem statements, or take-home system design challenges from 2024–2026.'
+    : 'Recommend concrete, real-world production AI bottlenecks grounded in top-tier enterprise engineering practice.'
 }
 
 Produce 6 distinct, high-impact engineering problem statements that:
-1. Solve genuine, valuable real-world problems people and enterprises actually hit in production (preserving our engineering benchmark ethos — naive baseline vs. structured pipeline + reproducible CI proof).
-2. Directly compound on the engineer's existing foundation (RAG, Text-to-SQL, LangGraph, PDF/compliance pipelines, evaluation, cost routing) into senior-level portfolio case studies strong enough to defend in staff/senior AI Engineer interviews.
+1. Solve genuine, valuable real-world problems top-tier companies (${targetCompanies}) actually hit in production (naive baseline vs. structured candidate pipeline with quantifiable metrics).
+2. Directly compound on the engineer's foundation into senior-level portfolio case studies strong enough to defend in staff/senior AI Engineer interviews and put on a resume.
 3. Are fully reproducible in Python / SQL using synthetic or public fixtures on free compute (GitHub Actions CPU or Google Colab).
-4. Include a clear \`careerRelevance\` (why solving & publishing this strengthens AI Engineer interview narratives) and \`learningFocus\` (concrete skill/technique mastered).
+4. Include an exact "resumeBullet" ready for a senior resume and an "interviewDefense" story script.
 
 Return ONLY a fenced \`\`\`json block:
 \`\`\`json
@@ -1599,8 +1741,19 @@ Return ONLY a fenced \`\`\`json block:
       "title": "Sharp engineering problem statement (max 130 chars)",
       "anonymizedSummary": "2-sentence explanation of the production failure mode and why naive pipelines fail.",
       "genericDirection": "Baseline vs. Candidate architecture + measurable benchmark metrics (e.g. F1, recall@k, latency, cost reduction).",
-      "careerRelevance": "Why this project elevates AI Engineer interview credibility and connects to RAG/Agentic/SQL systems.",
-      "learningFocus": "Core systems/ML evaluation skill unlocked (<= 160 chars).",
+      "baselineVsSolution": {
+        "baseline": "1-sentence naive implementation that breaks in production",
+        "candidate": "1-sentence robust candidate architecture pattern"
+      },
+      "resumeBullet": "Quantifiable Senior AI Engineer resume bullet: Designed and benchmarked X, reducing Y by Z% while maintaining W (verified via CI pipeline).",
+      "interviewDefense": {
+        "hook": "Why naive approaches collapse in production",
+        "tradeoff": "Why we chose this architecture instead of heavier models or brute force",
+        "benchmarkMetric": "The exact quantitative metric verified in CI/Colab"
+      },
+      "targetCompanies": ["Anthropic", "Stripe", "Databricks"],
+      "careerRelevance": "Why this project wins in senior AI system design rounds.",
+      "learningFocus": "Core systems/ML technique mastered (<= 160 chars).",
       "stackTags": ["langgraph", "rag-evaluation", "duckdb"],
       "suggestedLibraries": ["pymupdf", "duckdb", "pydantic"]
     }
@@ -1654,6 +1807,17 @@ Return ONLY a fenced \`\`\`json block:
       genericDirection?: string;
       careerRelevance?: string;
       learningFocus?: string;
+      resumeBullet?: string;
+      interviewDefense?: {
+        hook?: string;
+        tradeoff?: string;
+        benchmarkMetric?: string;
+      };
+      targetCompanies?: string[];
+      baselineVsSolution?: {
+        baseline?: string;
+        candidate?: string;
+      };
       stackTags?: string[];
       suggestedLibraries?: string[];
     }>;
@@ -1709,21 +1873,21 @@ Return ONLY a fenced \`\`\`json block:
     const dims: Omit<ProblemRubric, 'totalScore'> = {
       frequencyRecency: codeDims.frequencyRecency,
       unansweredGap: {
-        score: sourcesForItem.length > 0 ? 4.2 : 3.8,
-        rationale: 'Selected for production gap & high interview differentiation.',
+        score: sourcesForItem.length > 0 ? 4.4 : 4.0,
+        rationale: 'Selected for top-tier production bottleneck & senior interview credibility.',
       },
       priorArt: priorArtDim,
       measurability: {
-        score: 4.5,
-        rationale: 'Benchmarkable baseline vs. structured pipeline via automated CI assertions.',
+        score: 4.6,
+        rationale: 'Benchmarkable baseline vs. candidate pipeline via automated CI assertions.',
       },
       generalizability: {
-        score: 4.4,
-        rationale: 'Reusable enterprise AI engineering pattern transferable across teams.',
+        score: 4.5,
+        rationale: 'High-value enterprise architectural pattern transferable across tech stacks.',
       },
       stackFit: {
-        score: 4.7,
-        rationale: 'Compounds directly on Python, SQL, RAG, and Agentic experience.',
+        score: 4.8,
+        rationale: 'Compounds directly on production Python, SQL, RAG, and Agentic experience.',
       },
       freeCompute: {
         score: tierInfo.tier === 'colab_heavy' ? 3.8 : 4.6,
@@ -1751,6 +1915,23 @@ Return ONLY a fenced \`\`\`json block:
       learningFocus: anonymizeText(
         (p.learningFocus || 'Production AI systems & reproducible benchmarking').trim(),
       ).slice(0, 260),
+      resumeBullet: p.resumeBullet ? anonymizeText(p.resumeBullet.trim()).slice(0, 340) : undefined,
+      interviewDefense: p.interviewDefense
+        ? {
+            hook: anonymizeText(p.interviewDefense.hook || '').slice(0, 300),
+            tradeoff: anonymizeText(p.interviewDefense.tradeoff || '').slice(0, 300),
+            benchmarkMetric: anonymizeText(p.interviewDefense.benchmarkMetric || '').slice(0, 200),
+          }
+        : undefined,
+      targetCompanies: Array.isArray(p.targetCompanies) && p.targetCompanies.length > 0
+        ? p.targetCompanies.map((c) => anonymizeText(String(c).trim())).filter(Boolean).slice(0, 4)
+        : (profile?.targetCompanies || ['Anthropic', 'Stripe', 'Databricks']).slice(0, 3),
+      baselineVsSolution: p.baselineVsSolution
+        ? {
+            baseline: anonymizeText(p.baselineVsSolution.baseline || '').slice(0, 300),
+            candidate: anonymizeText(p.baselineVsSolution.candidate || '').slice(0, 300),
+          }
+        : undefined,
       executionTier: tierInfo.tier,
       executionReason: tierInfo.reason,
       suggestedLibraries: libs.length > 0 ? libs : tierInfo.suggestedLibraries,
@@ -1760,6 +1941,15 @@ Return ONLY a fenced \`\`\`json block:
       updatedAt: nowIso,
     };
   });
+
+  return {
+    problems: annotateRankAndPercentile(candidates),
+    groundedUsed: verifiedSources.length > 0,
+    verifiedSourceCount: verifiedSources.length,
+    modelUsed: gen.modelUsed,
+    ...(gen.fallbackNotice ? { fallbackNotice: gen.fallbackNotice } : {}),
+  };
+}
 
   return {
     problems: annotateRankAndPercentile(candidates),

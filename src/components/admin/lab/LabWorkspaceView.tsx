@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Briefcase,
+  Building2,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Cpu,
   Download,
@@ -10,6 +15,7 @@ import {
   FlaskConical,
   FolderGit2,
   GitBranch,
+  GraduationCap,
   Laptop,
   Loader2,
   MessageSquare,
@@ -22,6 +28,7 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  Target,
   Trash2,
   Upload,
   X,
@@ -63,6 +70,9 @@ import type {
   LabWebSearchMode,
 } from '../../../types.ts';
 import {
+  buildCleanRepoName,
+  buildConventionalCommitMessage,
+  computeLabBundleHash,
   buildReproducibilityBundle,
   inferPipPackagesFromCells,
   resolveEffectiveExecutionTier,
@@ -71,7 +81,7 @@ import {
 import LabChatbotPanel from './LabChatbotPanel.tsx';
 import LabCoEditView from './LabCoEditView.tsx';
 
-export type WorkspaceStep = 'brief' | 'chat' | 'run' | 'export';
+export type WorkspaceStep = 'brief' | 'studio' | 'chat' | 'run' | 'export';
 
 interface LabWorkspaceViewProps {
   session: LabSession;
@@ -82,6 +92,8 @@ interface LabWorkspaceViewProps {
   savingSession: boolean;
   onSynthesizeDossier: () => Promise<void>;
   synthesizing: boolean;
+  onGenerateWorkingNotebook?: () => Promise<void>;
+  generatingNotebook?: boolean;
   // Embedded Step 2 Chat props
   chatMode: LabChatMode;
   onChatModeChange: (mode: LabChatMode) => void;
@@ -128,10 +140,9 @@ interface LabWorkspaceViewProps {
 }
 
 const STEP_ITEMS: Array<{ id: WorkspaceStep; num: string; label: string }> = [
-  { id: 'brief', num: '1', label: 'Brief' },
-  { id: 'chat', num: '2', label: 'Chat' },
-  { id: 'run', num: '3', label: 'Run' },
-  { id: 'export', num: '4', label: 'Export' },
+  { id: 'brief', num: '1', label: 'Brief & Context' },
+  { id: 'studio', num: '2', label: 'Split-View Studio' },
+  { id: 'export', num: '3', label: 'Publish & Co-Edit' },
 ];
 
 const TIER_LABELS: Record<LabExecutionTier, string> = {
@@ -149,6 +160,8 @@ export default function LabWorkspaceView({
   savingSession,
   onSynthesizeDossier,
   synthesizing,
+  onGenerateWorkingNotebook,
+  generatingNotebook = false,
   chatMode,
   onChatModeChange,
   modelPreference,
@@ -178,6 +191,11 @@ export default function LabWorkspaceView({
   onAskCopilot,
   onNotify,
 }: LabWorkspaceViewProps) {
+  const isStudioActive = activeStep === 'studio' || activeStep === 'chat' || activeStep === 'run';
+  const [mobileStudioTab, setMobileStudioTab] = useState<'chat' | 'code'>('code');
+
+  const defaultCommitMsg = useMemo(() => buildConventionalCommitMessage(session), [session]);
+
   const effectiveTierInfo = useMemo(() => resolveEffectiveExecutionTier(session), [session]);
   const effectiveTier = effectiveTierInfo.tier;
   const [activeRunLane, setActiveRunLane] = useState<LabExecutionTier>(effectiveTier);
@@ -191,6 +209,20 @@ export default function LabWorkspaceView({
   const [verifyingRefUrl, setVerifyingRefUrl] = useState(false);
   const [libsInput, setLibsInput] = useState((session.suggestedLibraries || []).join(', '));
   const [showDossier, setShowDossier] = useState(false);
+  const [copiedResumeBullet, setCopiedResumeBullet] = useState(false);
+  const [showInterviewDefense, setShowInterviewDefense] = useState(false);
+  const [showStudioInterviewModal, setShowStudioInterviewModal] = useState(false);
+
+  const handleCopyResumeBullet = async (bulletText: string) => {
+    try {
+      await navigator.clipboard.writeText(bulletText);
+      setCopiedResumeBullet(true);
+      onNotify('Copied verified resume bullet to clipboard!', 'success');
+      setTimeout(() => setCopiedResumeBullet(false), 2200);
+    } catch {
+      onNotify('Failed to copy to clipboard', 'error');
+    }
+  };
 
   useEffect(() => {
     setLibsInput((session.suggestedLibraries || []).join(', '));
@@ -235,7 +267,7 @@ export default function LabWorkspaceView({
     session.githubSync?.branch || session.actionsRun?.branch || 'main',
   );
   const [commitMessage, setCommitMessage] = useState(
-    `Add reproducible lab bundle: ${session.title.slice(0, 60)}`,
+    session.githubSync?.lastCommitMessage || defaultCommitMsg,
   );
   const [confirmGitHubPush, setConfirmGitHubPush] = useState(false);
   const [pushingGitHub, setPushingGitHub] = useState(false);
@@ -270,6 +302,15 @@ export default function LabWorkspaceView({
         githubBranch: targetBranch || session.githubSync?.branch || 'main',
       }),
     [session, selectedRepoObj, targetBranch],
+  );
+
+  const currentBundleHash = useMemo(
+    () => computeLabBundleHash(session, reproBundle.files),
+    [session, reproBundle.files],
+  );
+
+  const isGitHubSynced = Boolean(
+    session.githubSync?.lastPushedHash && session.githubSync.lastPushedHash === currentBundleHash,
   );
 
   const safetyReport = useMemo(
@@ -486,6 +527,8 @@ export default function LabWorkspaceView({
           repoFolderUrl: res.repoFolderUrl,
           colabGithubUrl: res.colabGithubUrl,
           lastPushedAt: res.triggeredAt,
+          lastPushedHash: currentBundleHash,
+          lastCommitMessage: commitMessage.trim() || defaultCommitMsg,
           safetyScanPassedAt: res.safetyScanPassedAt,
         },
         actionsRun: {
@@ -583,17 +626,20 @@ export default function LabWorkspaceView({
         branch: ar.branch,
         runId: ar.runId,
       });
-      const updatedRun = {
+      const updatedRun: LabActionsRunState = {
         ...ar,
         runId: res.runId ?? ar.runId,
         runUrl: res.runUrl ?? ar.runUrl,
         status: res.status,
         conclusion: res.conclusion,
         completedAt: res.completedAt,
+        failedStepName: res.failedStepName,
+        errorLogExcerpt: res.errorLogExcerpt,
         lastError:
-          res.status === 'failed'
+          res.lastError ||
+          (res.status === 'failed'
             ? `Workflow concluded with "${res.conclusion || 'failure'}". Check run logs on GitHub.`
-            : undefined,
+            : undefined),
       };
       onChangeSession((prev) => ({
         ...prev,
@@ -1185,7 +1231,7 @@ export default function LabWorkspaceView({
   // =========================================================================
   // Step 4: Public GitHub Push & Download Bundle
   // =========================================================================
-  const handlePushBundleToGitHub = async () => {
+  const handlePushBundleToGitHub = async (skipConfirmation = false) => {
     if (!selectedRepoObj) {
       onNotify('Select a dedicated PUBLIC GitHub repository first.', 'error');
       return;
@@ -1194,7 +1240,7 @@ export default function LabWorkspaceView({
       onNotify('Critical secrets detected. Remove them before pushing.', 'error');
       return;
     }
-    if (!confirmGitHubPush) {
+    if (!skipConfirmation && !confirmGitHubPush) {
       onNotify('Confirm the public repository push checkbox first.', 'error');
       return;
     }
@@ -1219,6 +1265,8 @@ export default function LabWorkspaceView({
           colabGithubUrl: res.colabGithubUrl,
           lastCommitSha: res.lastCommitSha,
           lastPushedAt: new Date().toISOString(),
+          lastPushedHash: currentBundleHash,
+          lastCommitMessage: commitMessage.trim() || defaultCommitMsg,
           safetyScanPassedAt: res.safetyScanPassedAt,
         },
       };
@@ -1473,6 +1521,147 @@ export default function LabWorkspaceView({
       {/* ================================================================= */}
       {activeStep === 'brief' && (
         <div className="space-y-4 min-w-0">
+          {/* Career Level-Up & Interview Defense Pack */}
+          {Boolean(session.problemRef?.resumeBullet || session.problemRef?.interviewDefense) && (
+            <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-[4px] bg-[var(--accent)]/10 text-[var(--accent-text)] flex items-center justify-center">
+                    <GraduationCap className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="font-sans text-[13.5px] font-semibold text-[var(--fg)]">
+                      Level-Up Career Proof &amp; Interview Defense
+                    </h4>
+                    <p className="font-sans text-[11px] text-[var(--muted)]">
+                      Real-world verified evidence designed for senior/staff interview defense
+                    </p>
+                  </div>
+                </div>
+                {session.problemRef?.targetCompanies && session.problemRef.targetCompanies.length > 0 && (
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Building2 className="w-3.5 h-3.5 text-[var(--muted)]" />
+                    <span className="font-mono text-[11px] text-[var(--muted)]">Target Roles:</span>
+                    {session.problemRef.targetCompanies.map((tc) => (
+                      <span
+                        key={tc}
+                        className="px-2 py-0.5 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] font-mono text-[10.5px] text-[var(--fg)]"
+                      >
+                        {tc}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {session.problemRef?.resumeBullet && (
+                <div className="space-y-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Target className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      <span className="font-mono text-[11px] text-[var(--muted)] uppercase tracking-wider font-semibold">
+                        Verified Resume Bullet
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyResumeBullet(session.problemRef!.resumeBullet!)}
+                      className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[4px] bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--fg)] transition-colors"
+                      title="Copy pre-formatted bullet to clipboard"
+                    >
+                      {copiedResumeBullet ? (
+                        <>
+                          <Check className="w-3 h-3 text-[var(--accent)]" />
+                          <span className="text-[var(--accent-text)] font-semibold">Copied!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3 text-[var(--muted)]" />
+                          <span>Copy Bullet</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p className="font-sans text-[13px] text-[var(--fg)] font-medium leading-relaxed">
+                    {session.problemRef.resumeBullet}
+                  </p>
+                </div>
+              )}
+
+              {session.problemRef?.interviewDefense && (
+                <div className="border border-[var(--border)] rounded-[6px] overflow-hidden bg-[var(--bg)]">
+                  <button
+                    type="button"
+                    onClick={() => setShowInterviewDefense((prev) => !prev)}
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 hover:bg-[var(--surface)] transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Briefcase className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      <span className="font-sans text-[12.5px] font-medium text-[var(--fg)]">
+                        Interview Speaking Story (The Hook, Trade-offs &amp; Benchmark)
+                      </span>
+                    </div>
+                    {showInterviewDefense ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-[var(--muted)]" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-[var(--muted)]" />
+                    )}
+                  </button>
+
+                  {showInterviewDefense && (
+                    <div className="p-3.5 bg-[var(--surface)] space-y-3.5 border-t border-[var(--border)]">
+                      <div className="space-y-1">
+                        <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider block font-medium">
+                          1. The Interview Hook (Open the story naturally)
+                        </span>
+                        <p className="font-sans text-[12.5px] text-[var(--fg)] italic bg-[var(--bg)] p-2 rounded-[4px] border border-[var(--border)]">
+                          "{session.problemRef.interviewDefense.hook}"
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider block font-medium">
+                          2. Production Trade-Off (Why naive methods fail)
+                        </span>
+                        <p className="font-sans text-[12.5px] text-[var(--fg)] bg-[var(--bg)] p-2 rounded-[4px] border border-[var(--border)] leading-relaxed">
+                          {session.problemRef.interviewDefense.tradeoff}
+                        </p>
+                      </div>
+                      <div className="space-y-1">
+                        <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider block font-medium">
+                          3. Objective Benchmark Metric (Your proof in numbers)
+                        </span>
+                        <p className="font-mono text-[12px] text-[var(--accent-text)] font-semibold bg-[var(--bg)] p-2 rounded-[4px] border border-[var(--border)]">
+                          {session.problemRef.interviewDefense.benchmarkMetric}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {session.problemRef?.baselineVsSolution && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]">
+                  <div className="p-3 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] space-y-1">
+                    <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider font-medium">
+                      Naive Production Baseline
+                    </span>
+                    <p className="font-sans text-[12px] text-[var(--muted)] leading-relaxed">
+                      {session.problemRef.baselineVsSolution.baseline}
+                    </p>
+                  </div>
+                  <div className="p-3 bg-[var(--bg)] border border-[var(--accent)]/30 rounded-[5px] space-y-1">
+                    <span className="font-mono text-[10.5px] text-[var(--accent-text)] uppercase tracking-wider font-semibold">
+                      Senior Candidate Architecture
+                    </span>
+                    <p className="font-sans text-[12px] text-[var(--fg)] leading-relaxed">
+                      {session.problemRef.baselineVsSolution.candidate}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4">
             <div className="space-y-1.5">
               <label className="block font-mono text-[11.5px] text-[var(--muted)]">
@@ -1724,10 +1913,10 @@ export default function LabWorkspaceView({
           <div className="flex justify-end">
             <button
               type="button"
-              onClick={() => onChangeStep('chat')}
+              onClick={() => onChangeStep('studio')}
               className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2"
             >
-              <span>Next: 2. Brainstorm &amp; Code</span>
+              <span>Next: 2. Split-View Studio</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -1735,230 +1924,528 @@ export default function LabWorkspaceView({
       )}
 
       {/* ================================================================= */}
-      {/* STEP 2: EMBEDDED LAB CHAT (Context Pack + Model & Allowlisted Search) */}
+      {/* STEP 2: SPLIT-VIEW STUDIO (Scoping Chat + Live Cells + Execution Lanes) */}
       {/* ================================================================= */}
-      {activeStep === 'chat' && (
+      {isStudioActive && (
         <div className="space-y-4 min-w-0">
-          <LabChatbotPanel
-            session={session}
-            mode={chatMode}
-            onModeChange={onChatModeChange}
-            modelPreference={modelPreference}
-            onModelPreferenceChange={onModelPreferenceChange}
-            webSearchMode={webSearchMode}
-            onWebSearchModeChange={onWebSearchModeChange}
-            sending={chatSending}
-            chatError={chatError}
-            onRetryLastMessage={onRetryLastChat}
-            searchNotice={chatSearchNotice}
-            draftPromptSeed={chatPromptSeed}
-            onConsumePromptSeed={onConsumePromptSeed}
-            onSendMessage={onSendChat}
-            onAddSuggestedCell={onAddSuggestedCell}
-            onApplyDraftPatch={onApplyDraftPatch}
-            onRemoveSourceUrl={onRemoveSourceUrl}
-            onRemoveCitation={onRemoveCitation}
-            onClearHistory={onClearChatHistory}
-          />
-          <div className="flex justify-end">
-            <button
-              type="button"
-              onClick={() => onChangeStep('run')}
-              className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2"
-            >
-              <span>Next: 3. Run &amp; Measure</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ================================================================= */}
-      {/* STEP 3: RUN (Actions CPU / Google Colab / Browser Quick + Cells + Metrics) */}
-      {/* ================================================================= */}
-      {activeStep === 'run' && (
-        <div className="space-y-4 min-w-0">
-          {/* Execution Lane Panel */}
-          <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(
-                [
-                  {
-                    id: 'github_actions_cpu',
-                    label: 'GitHub Actions CPU',
-                    sub: 'Automated Python & pip',
-                    icon: Cpu,
-                  },
-                  {
-                    id: 'colab_heavy',
-                    label: 'Google Colab',
-                    sub: 'GPU / interactive files',
-                    icon: FlaskConical,
-                  },
-                  {
-                    id: 'browser_quick',
-                    label: 'Browser Quick',
-                    sub: 'Pyodide / DuckDB / JS',
-                    icon: Laptop,
-                  },
-                ] as Array<{
-                  id: LabExecutionTier;
-                  label: string;
-                  sub: string;
-                  icon: typeof Cpu;
-                }>
-              ).map((lane) => {
-                const Icon = lane.icon;
-                const active = activeRunLane === lane.id;
-                const isRecommended = effectiveTier === lane.id;
-                return (
-                  <button
-                    key={lane.id}
-                    type="button"
-                    onClick={() => setActiveRunLane(lane.id)}
-                    className={`cursor-pointer min-h-[54px] p-2.5 rounded-[5px] border text-left transition-colors ${
-                      active
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="inline-flex items-center gap-1.5 font-sans text-[13px] font-semibold text-[var(--fg)]">
-                        <Icon className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                        <span>{lane.label}</span>
-                      </span>
-                      {isRecommended && (
-                        <span className="font-mono text-[10px] text-[var(--accent-text)]">
-                          active
-                        </span>
-                      )}
-                    </div>
-                    <div className="font-mono text-[11px] text-[var(--muted)] mt-0.5">
-                      {lane.sub}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Lane A: GitHub Actions CPU Runner */}
-            {activeRunLane === 'github_actions_cpu' && (
-              <div className="border-t border-[var(--border)] pt-3.5 space-y-3">
-                <p className="font-sans text-[13px] text-[var(--muted)]">
-                  Pushes your sanitized Python script (`run_experiment.py`), `requirements.txt`, and a locked `workflow_dispatch` runner (`timeout-minutes: 10`, zero secrets) to your dedicated PUBLIC lab repo, runs it on GitHub CPU, and pulls `metrics.json` back automatically.
-                </p>
-
-                {renderGitHubConnectControls()}
-
-                {ghStatus?.connected && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => void handleRunGitHubActions(!selectedRepoObj)}
-                      disabled={dispatchingActions || !safetyReport.passed}
-                      className="cursor-pointer min-h-[44px] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 rounded-[5px] font-sans text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap"
-                    >
-                      {dispatchingActions ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Play className="w-4 h-4" />
-                      )}
-                      <span>
-                        {selectedRepoObj
-                          ? 'Push & Run on GitHub Actions CPU'
-                          : 'Create Lab Repo & Run on GitHub Actions'}
-                      </span>
-                    </button>
-
-                    {selectedRepoObj &&
-                      selectedRepoObj.name.toLowerCase() !== `lab-${reproBundle.slug}`.toLowerCase() && (
-                        <button
-                          type="button"
-                          onClick={() => void handleRunGitHubActions(true)}
-                          disabled={dispatchingActions || !safetyReport.passed}
-                          className="cursor-pointer min-h-[44px] px-3.5 py-2 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] disabled:opacity-45 rounded-[5px] font-sans text-[13px] font-medium text-[var(--fg)] inline-flex items-center gap-1.5 whitespace-nowrap"
-                        >
-                          <FolderGit2 className="w-4 h-4 text-[var(--accent)]" />
-                          <span>New Repo for This Lab &amp; Run</span>
-                        </button>
-                      )}
-
-                    {activeColabUrl && (
-                      <a
-                        href={activeColabUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[44px] px-3.5 py-2 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[5px] font-sans text-[13px] font-medium text-[var(--fg)] inline-flex items-center gap-1.5 whitespace-nowrap"
+          {/* Level-Up Sticky Proof Strip */}
+          {Boolean(session.problemRef?.resumeBullet || session.problemRef?.interviewDefense) && (
+            <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
+              <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--accent-text)] font-semibold uppercase tracking-wider shrink-0">
+                  <GraduationCap className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Target Role Proof:</span>
+                </div>
+                {session.problemRef?.targetCompanies && session.problemRef.targetCompanies.length > 0 && (
+                  <div className="flex items-center gap-1 flex-wrap">
+                    {session.problemRef.targetCompanies.map((tc) => (
+                      <span
+                        key={tc}
+                        className="px-2 py-0.5 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] font-mono text-[10.5px] text-[var(--fg)]"
                       >
-                        <ExternalLink className="w-4 h-4 text-[var(--accent)]" />
-                        <span>Open Notebook in Colab</span>
-                      </a>
-                    )}
-
-                    {!safetyReport.passed && (
-                      <span className="font-mono text-[11.5px] text-red-600 dark:text-red-400">
-                        Blocked by Safety Scan ({safetyReport.criticalCount} critical findings).
+                        {tc}
                       </span>
-                    )}
+                    ))}
                   </div>
                 )}
-
-                {session.actionsRun && (
-                  <div className="border border-[var(--border)] bg-[var(--bg)] rounded-[5px] p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px]">
-                      <span className="text-[var(--fg)]">
-                        Status: <strong>{session.actionsRun.status}</strong>
-                        {session.actionsRun.conclusion ? ` (${session.actionsRun.conclusion})` : ''}
-                      </span>
-                      {session.actionsRun.runUrl && (
-                        <a
-                          href={session.actionsRun.runUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>View Workflow Run</span>
-                        </a>
-                      )}
-                    </div>
-                    {session.actionsRun.lastError && (
-                      <p className="font-mono text-[11.5px] text-red-600 dark:text-red-400 break-words">
-                        {session.actionsRun.lastError}
-                      </p>
-                    )}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void handlePollGitHubActions(false)}
-                        disabled={pollingActions}
-                        className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] rounded-[5px] font-mono text-[11.5px] text-[var(--fg)] inline-flex items-center gap-1.5"
-                      >
-                        {pollingActions ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        )}
-                        <span>Poll Status</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handlePullGitHubActionsMetrics(false)}
-                        disabled={pullingActionsMetrics}
-                        className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent-soft)] rounded-[5px] font-mono text-[11.5px] inline-flex items-center gap-1.5"
-                      >
-                        {pullingActionsMetrics ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Download className="w-3.5 h-3.5" />
-                        )}
-                        <span>Pull metrics.json</span>
-                      </button>
-                    </div>
-                  </div>
+                {session.problemRef?.interviewDefense && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStudioInterviewModal(true)}
+                    className="cursor-pointer inline-flex items-center gap-1 font-mono text-[11px] text-[var(--muted)] hover:text-[var(--fg)] underline underline-offset-2 transition-colors ml-1"
+                  >
+                    <Briefcase className="w-3 h-3 text-[var(--muted)]" />
+                    <span>View Interview Story</span>
+                  </button>
                 )}
               </div>
-            )}
+
+              {session.problemRef?.resumeBullet && (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyResumeBullet(session.problemRef!.resumeBullet!)}
+                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--fg)] transition-colors shadow-sm"
+                    title="Copy verifiable resume bullet"
+                  >
+                    {copiedResumeBullet ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span className="text-[var(--accent-text)] font-semibold">Resume Bullet Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5 text-[var(--muted)]" />
+                        <span>Copy Resume Bullet</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Modal for Interview Speaking Story */}
+          {showStudioInterviewModal && session.problemRef?.interviewDefense && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+              <div className="bg-[var(--surface)] border border-[var(--border)] rounded-[8px] max-w-lg w-full p-5 space-y-4 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                  <div className="flex items-center gap-2">
+                    <Briefcase className="w-4 h-4 text-[var(--accent-text)]" />
+                    <h3 className="font-sans text-[14px] font-semibold text-[var(--fg)]">
+                      Interview Speaking Defense Script
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowStudioInterviewModal(false)}
+                    className="p-1 rounded-[4px] hover:bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)] transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="space-y-3 font-sans text-[12.5px]">
+                  <div className="space-y-1">
+                    <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider block font-medium">
+                      1. The Interview Hook (Open the story naturally)
+                    </span>
+                    <p className="text-[var(--fg)] italic bg-[var(--bg)] p-2.5 rounded-[4px] border border-[var(--border)]">
+                      "{session.problemRef.interviewDefense.hook}"
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider block font-medium">
+                      2. Non-Obvious Production Trade-Off (Defend in system design)
+                    </span>
+                    <p className="text-[var(--fg)] bg-[var(--bg)] p-2.5 rounded-[4px] border border-[var(--border)] leading-relaxed">
+                      {session.problemRef.interviewDefense.tradeoff}
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="font-mono text-[10.5px] text-[var(--muted)] uppercase tracking-wider block font-medium">
+                      3. Objective Verified Benchmark
+                    </span>
+                    <p className="font-mono text-[12px] text-[var(--accent-text)] font-semibold bg-[var(--bg)] p-2.5 rounded-[4px] border border-[var(--border)]">
+                      {session.problemRef.interviewDefense.benchmarkMetric}
+                    </p>
+                  </div>
+
+                  {session.problemRef?.baselineVsSolution && (
+                    <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1">
+                      <div className="p-2 bg-[var(--bg)] border border-[var(--border)] rounded-[4px]">
+                        <span className="font-mono text-[10px] text-[var(--muted)] uppercase block mb-1">
+                          Naive Baseline
+                        </span>
+                        <span className="text-[var(--muted)]">
+                          {session.problemRef.baselineVsSolution.baseline}
+                        </span>
+                      </div>
+                      <div className="p-2 bg-[var(--bg)] border border-[var(--accent)]/30 rounded-[4px]">
+                        <span className="font-mono text-[10px] text-[var(--accent-text)] uppercase font-semibold block mb-1">
+                          Candidate Architecture
+                        </span>
+                        <span className="text-[var(--fg)]">
+                          {session.problemRef.baselineVsSolution.candidate}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex justify-end pt-2 border-t border-[var(--border)]">
+                  <button
+                    type="button"
+                    onClick={() => setShowStudioInterviewModal(false)}
+                    className="cursor-pointer px-4 py-1.5 rounded-[5px] bg-[var(--fg)] text-[var(--bg)] font-sans text-[12.5px] font-medium"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Mobile Tab Switcher (< lg only) */}
+          <div className="lg:hidden flex items-center border border-[var(--border)] bg-[var(--surface)] p-1 rounded-[6px] gap-1">
+            <button
+              type="button"
+              onClick={() => setMobileStudioTab('chat')}
+              className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-[5px] font-sans text-[12.5px] font-medium transition-colors ${
+                mobileStudioTab === 'chat'
+                  ? 'bg-[var(--bg)] text-[var(--fg)] shadow-sm'
+                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              Chat &amp; Scoping
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileStudioTab('cells')}
+              className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-[5px] font-sans text-[12.5px] font-medium transition-colors ${
+                mobileStudioTab === 'cells'
+                  ? 'bg-[var(--bg)] text-[var(--fg)] shadow-sm'
+                  : 'text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              Live Code &amp; Runners ({session.cells.length})
+            </button>
+          </div>
+
+          {/* Desktop 2-Column Split-View Studio Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
+            {/* Left Column: Context Readiness Strip + Frugal Scoping Chat */}
+            <div
+              className={`lg:col-span-5 min-w-0 ${
+                mobileStudioTab === 'cells' ? 'hidden lg:block' : 'block'
+              }`}
+            >
+              <div className="lg:sticky lg:top-4 max-h-[calc(100vh-2rem)] flex flex-col">
+                <LabChatbotPanel
+                  session={session}
+                  mode={chatMode}
+                  onModeChange={onChatModeChange}
+                  modelPreference={modelPreference}
+                  onModelPreferenceChange={onModelPreferenceChange}
+                  webSearchMode={webSearchMode}
+                  onWebSearchModeChange={onWebSearchModeChange}
+                  sending={chatSending}
+                  chatError={chatError}
+                  onRetryLastMessage={onRetryLastChat}
+                  searchNotice={chatSearchNotice}
+                  draftPromptSeed={chatPromptSeed}
+                  onConsumePromptSeed={onConsumePromptSeed}
+                  onSendMessage={onSendChat}
+                  onAddSuggestedCell={onAddSuggestedCell}
+                  onApplyDraftPatch={onApplyDraftPatch}
+                  onRemoveSourceUrl={onRemoveSourceUrl}
+                  onRemoveCitation={onRemoveCitation}
+                  onClearHistory={onClearChatHistory}
+                  onGenerateWorkingNotebook={onGenerateWorkingNotebook}
+                  generatingNotebook={generatingNotebook}
+                />
+              </div>
+            </div>
+
+            {/* Right Column: Execution Lanes + Live Code Cells + Run History + Pinned Metrics */}
+            <div
+              className={`lg:col-span-7 space-y-4 min-w-0 ${
+                mobileStudioTab === 'chat' ? 'hidden lg:block' : 'block'
+              }`}
+            >
+              {/* Execution Lane Panel */}
+              <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'github_actions_cpu',
+                        label: 'GitHub Actions CPU',
+                        sub: 'Automated Python & pip',
+                        icon: Cpu,
+                      },
+                      {
+                        id: 'colab_heavy',
+                        label: 'Google Colab',
+                        sub: 'GPU / interactive files',
+                        icon: FlaskConical,
+                      },
+                      {
+                        id: 'browser_quick',
+                        label: 'Browser Quick',
+                        sub: 'Pyodide / DuckDB / JS',
+                        icon: Laptop,
+                      },
+                    ] as Array<{
+                      id: LabExecutionTier;
+                      label: string;
+                      sub: string;
+                      icon: typeof Cpu;
+                    }>
+                  ).map((lane) => {
+                    const Icon = lane.icon;
+                    const active = activeRunLane === lane.id;
+                    const isRecommended = effectiveTier === lane.id;
+                    return (
+                      <button
+                        key={lane.id}
+                        type="button"
+                        onClick={() => setActiveRunLane(lane.id)}
+                        className={`cursor-pointer min-h-[54px] p-2.5 rounded-[5px] border text-left transition-colors ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                            : 'border-[var(--border)] bg-[var(--bg)] hover:border-[var(--border-strong)]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="inline-flex items-center gap-1.5 font-sans text-[13px] font-semibold text-[var(--fg)]">
+                            <Icon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                            <span>{lane.label}</span>
+                          </span>
+                          {isRecommended && (
+                            <span className="font-mono text-[10px] text-[var(--accent-text)]">
+                              active
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-mono text-[11px] text-[var(--muted)] mt-0.5">
+                          {lane.sub}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Lane A: GitHub Actions CPU Runner */}
+                {activeRunLane === 'github_actions_cpu' && (
+                  <div className="border-t border-[var(--border)] pt-3.5 space-y-3">
+                    <p className="font-sans text-[13px] text-[var(--muted)]">
+                      Pushes your sanitized Python script (`run_experiment.py`), `requirements.txt`, and a locked `workflow_dispatch` runner (`timeout-minutes: 10`, zero secrets) to your dedicated PUBLIC lab repo, runs it on GitHub CPU, and pulls `metrics.json` back automatically.
+                    </p>
+
+                    {renderGitHubConnectControls()}
+
+                    {ghStatus?.connected && (
+                      <div className="border border-[var(--border)] bg-[var(--bg)] rounded-[5px] p-3 space-y-3">
+                        {/* State-Aware Sync Indicator & Repo Banner */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px]">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`inline-block w-2.5 h-2.5 rounded-full ${
+                                isGitHubSynced ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
+                              }`}
+                            />
+                            <span className="font-semibold text-[var(--fg)]">
+                              {isGitHubSynced
+                                ? 'In Sync with GitHub'
+                                : 'Changes Pending (Push required)'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[var(--muted)] tabular-nums">
+                            {selectedRepoObj ? (
+                              <span>Target: <strong>{selectedRepoObj.owner}/{selectedRepoObj.name}</strong></span>
+                            ) : (
+                              <span>Default Repo: <strong>{cleanLabRepoName}</strong></span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Editable Conventional Commit Message */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between font-mono text-[11px] text-[var(--muted)]">
+                            <span>Conventional Commit Message (Deterministic, 0 tokens):</span>
+                            <button
+                              type="button"
+                              onClick={() => setCommitMessage(defaultCommitMsg)}
+                              className="text-[var(--accent-text)] hover:underline"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            value={commitMessage}
+                            onChange={(e) => setCommitMessage(e.target.value)}
+                            placeholder={defaultCommitMsg}
+                            className="w-full min-h-[38px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-[4px] font-mono text-[12px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+                          />
+                        </div>
+
+                        {/* Smart Dynamic Action Buttons */}
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          {!isGitHubSynced ? (
+                            <button
+                              type="button"
+                              onClick={() => void handlePushBundleToGitHub(true)}
+                              disabled={pushingGitHub || !safetyReport.passed || !selectedRepoObj}
+                              className="cursor-pointer min-h-[42px] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 rounded-[5px] font-sans text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap"
+                            >
+                              {pushingGitHub ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Upload className="w-4 h-4" />
+                              )}
+                              <span>Push Latest Code to GitHub</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleRunGitHubActions(!selectedRepoObj)}
+                              disabled={dispatchingActions || !safetyReport.passed}
+                              className="cursor-pointer min-h-[42px] px-4 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-45 rounded-[5px] font-sans text-[13px] font-medium inline-flex items-center gap-2 whitespace-nowrap"
+                            >
+                              {dispatchingActions ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Play className="w-4 h-4" />
+                              )}
+                              <span>Run on GitHub Actions CPU</span>
+                            </button>
+                          )}
+
+                          {!isGitHubSynced && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await handlePushBundleToGitHub(true);
+                                await handleRunGitHubActions(!selectedRepoObj);
+                              }}
+                              disabled={pushingGitHub || dispatchingActions || !safetyReport.passed || !selectedRepoObj}
+                              className="cursor-pointer min-h-[42px] px-3.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] disabled:opacity-45 rounded-[5px] font-sans text-[13px] font-medium text-[var(--fg)] inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <Play className="w-4 h-4 text-[var(--accent)]" />
+                              <span>Push &amp; Run Now</span>
+                            </button>
+                          )}
+
+                          {selectedRepoObj &&
+                            selectedRepoObj.name.toLowerCase() !== `lab-${reproBundle.slug}`.toLowerCase() && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRunGitHubActions(true)}
+                                disabled={dispatchingActions || !safetyReport.passed}
+                                className="cursor-pointer min-h-[42px] px-3.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] disabled:opacity-45 rounded-[5px] font-sans text-[13px] font-medium text-[var(--fg)] inline-flex items-center gap-1.5 whitespace-nowrap"
+                              >
+                                <FolderGit2 className="w-4 h-4 text-[var(--accent)]" />
+                                <span>New Repo for This Lab &amp; Run</span>
+                              </button>
+                            )}
+
+                          {activeColabUrl && (
+                            <a
+                              href={activeColabUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-h-[42px] px-3.5 py-2 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] rounded-[5px] font-sans text-[13px] font-medium text-[var(--fg)] inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              <ExternalLink className="w-4 h-4 text-[var(--accent)]" />
+                              <span>Open Notebook in Colab</span>
+                            </a>
+                          )}
+
+                          {!safetyReport.passed && (
+                            <span className="font-mono text-[11.5px] text-red-600 dark:text-red-400">
+                              Blocked by Safety Scan ({safetyReport.criticalCount} critical findings).
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {session.actionsRun && (
+                      <div className="border border-[var(--border)] bg-[var(--bg)] rounded-[5px] p-3 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[12px]">
+                          <span className="text-[var(--fg)]">
+                            Status:{' '}
+                            <strong
+                              className={
+                                session.actionsRun.status === 'failed' ||
+                                session.actionsRun.conclusion === 'failure'
+                                  ? 'text-red-600 dark:text-red-400'
+                                  : session.actionsRun.status === 'completed'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-[var(--accent-text)]'
+                              }
+                            >
+                              {session.actionsRun.status}
+                            </strong>
+                            {session.actionsRun.conclusion ? ` (${session.actionsRun.conclusion})` : ''}
+                          </span>
+                          {session.actionsRun.runUrl && (
+                            <a
+                              href={session.actionsRun.runUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>View Workflow Run</span>
+                            </a>
+                          )}
+                        </div>
+
+                        {/* Inline Actions Error Log & Send to Chat Auto-Fix */}
+                        {(session.actionsRun.status === 'failed' ||
+                          session.actionsRun.conclusion === 'failure' ||
+                          session.actionsRun.lastError ||
+                          session.actionsRun.errorLogExcerpt) && (
+                          <div className="border border-red-500/40 bg-red-500/10 rounded-[5px] p-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono text-[12px] font-semibold text-red-600 dark:text-red-400 inline-flex items-center gap-1.5">
+                                <AlertTriangle className="w-4 h-4 shrink-0" />
+                                <span>
+                                  Execution Failed in step: &quot;{session.actionsRun.failedStepName || 'run_experiment'}&quot;
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const errSnippet =
+                                    session.actionsRun?.errorLogExcerpt ||
+                                    session.actionsRun?.lastError ||
+                                    'GitHub Actions run failed.';
+                                  const step =
+                                    session.actionsRun?.failedStepName || 'run_experiment';
+                                  onAskCopilot(
+                                    `GitHub Actions CPU run failed in step "${step}".\n\nLog tail excerpt:\n\`\`\`\n${errSnippet}\n\`\`\`\n\nPlease diagnose what broke and provide the updated code to fix our notebook cells.`,
+                                    'code',
+                                  );
+                                }}
+                                className="cursor-pointer px-2.5 py-1 bg-red-600 text-white hover:opacity-90 rounded-[4px] font-mono text-[11px] font-medium inline-flex items-center gap-1.5"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span>Send Error to Chat / Auto-Fix</span>
+                              </button>
+                            </div>
+
+                            {session.actionsRun.lastError && (
+                              <p className="font-mono text-[11.5px] text-red-600 dark:text-red-400 break-words">
+                                {session.actionsRun.lastError}
+                              </p>
+                            )}
+
+                            {session.actionsRun.errorLogExcerpt && (
+                              <pre className="font-mono text-[11px] leading-relaxed text-red-700 dark:text-red-300 bg-black/85 p-2.5 rounded-[4px] whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+                                {session.actionsRun.errorLogExcerpt}
+                              </pre>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => void handlePollGitHubActions(false)}
+                            disabled={pollingActions}
+                            className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] rounded-[5px] font-mono text-[11.5px] text-[var(--fg)] inline-flex items-center gap-1.5"
+                          >
+                            {pollingActions ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <RefreshCw className="w-3.5 h-3.5" />
+                            )}
+                            <span>Poll Status</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handlePullGitHubActionsMetrics(false)}
+                            disabled={pullingActionsMetrics}
+                            className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent-soft)] rounded-[5px] font-mono text-[11.5px] inline-flex items-center gap-1.5"
+                          >
+                            {pullingActionsMetrics ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Download className="w-3.5 h-3.5" />
+                            )}
+                            <span>Pull metrics.json</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
             {/* Lane B: Google Colab via Public GitHub + Instant Blank Colab (Zero Drive OAuth) */}
             {activeRunLane === 'colab_heavy' && (
@@ -2679,21 +3166,23 @@ export default function LabWorkspaceView({
             </div>
           </section>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end pt-2">
             <button
               type="button"
               onClick={() => onChangeStep('export')}
               className="cursor-pointer min-h-[44px] px-5 py-2.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2"
             >
-              <span>Next: 4. Export &amp; Publish</span>
+              <span>Next: 3. Publish &amp; Co-Edit</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </div>
-      )}
+      </div>
+    </div>
+  )}
 
       {/* ================================================================= */}
-      {/* STEP 4: EXPORT (First-Hand Notes, Repro Metadata, Safety Scan, GitHub Push, Draft) */}
+      {/* STEP 3: EXPORT (Publish & Co-Edit) */}
       {/* ================================================================= */}
       {activeStep === 'export' && (
         <div className="space-y-4 min-w-0">

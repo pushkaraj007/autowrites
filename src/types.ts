@@ -425,6 +425,7 @@ export type ProblemSourcePlatform =
   | 'hackernews'
   | 'arxiv'
   | 'gemini_search'
+  | 'reddit'
   | 'manual';
 export type ProblemSignalKind = 'practitioner_problem' | 'practitioner_need' | 'research_signal';
 export type ProblemStackTag = string;
@@ -508,8 +509,39 @@ export interface ProblemCandidate {
   discoveryMode?: 'radar' | 'career_advisor';
   careerRelevance?: string;
   learningFocus?: string;
+  resumeBullet?: string;
+  interviewDefense?: {
+    hook: string;
+    tradeoff: string;
+    benchmarkMetric: string;
+  };
+  targetCompanies?: string[];
+  baselineVsSolution?: {
+    baseline: string;
+    candidate: string;
+  };
   status: ProblemStatus;
   discoveredAt: string;
+  updatedAt: string;
+}
+
+export interface CareerLevelUpDomain {
+  id: string;
+  label: string;
+  focusHint: string;
+  targetSkill: string;
+}
+
+export interface CareerLevelUpProfile {
+  id: string;
+  engineerName: string;
+  currentRole: string;
+  targetRole: string;
+  targetCompanies: string[];
+  currentCompensationContext?: string;
+  experienceSummary: string;
+  keyAchievements: string[];
+  domainTopics: CareerLevelUpDomain[];
   updatedAt: string;
 }
 
@@ -522,6 +554,7 @@ export interface ProblemRadarScanConfig {
   enableGitHubIssues: boolean;
   enableHackerNews: boolean;
   enableArxiv?: boolean;
+  enableReddit?: boolean;
   enableGeminiSearchSupplement: boolean;
   minScore?: number;
 }
@@ -677,6 +710,17 @@ export interface LabProblemRef {
   stackTags: ProblemStackTag[];
   rubricTotal: number;
   sources: VerifiedProblemSource[];
+  resumeBullet?: string;
+  interviewDefense?: {
+    hook: string;
+    tradeoff: string;
+    benchmarkMetric: string;
+  };
+  targetCompanies?: string[];
+  baselineVsSolution?: {
+    baseline: string;
+    candidate: string;
+  };
 }
 
 export interface LabObservations {

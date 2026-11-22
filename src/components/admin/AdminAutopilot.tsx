@@ -33,10 +33,14 @@ import {
   sendLabChatMessage,
   synthesizeLabTakeaways,
   triggerServerSeoRefresh,
+  fetchCareerProfile,
+  saveCareerProfile,
+  DEFAULT_CAREER_PROFILE,
 } from '../../services/autopilotService.ts';
 import { savePost } from '../../services/firestoreService.ts';
 import type {
   AutopilotDraft,
+  CareerLevelUpProfile,
   FilteredOutItem,
   LabChatMessage,
   LabChatMode,
@@ -75,6 +79,7 @@ const DEFAULT_SCAN_CONFIG: ProblemRadarScanConfig = {
   enableGitHubIssues: true,
   enableHackerNews: true,
   enableArxiv: true,
+  enableReddit: true,
   enableGeminiSearchSupplement: true,
   trackedGithubRepos: [],
   stackOverflowTags: [],
@@ -143,6 +148,23 @@ export function AdminAutopilot({
     modelUsed: string;
     fallbackNotice?: string;
   } | null>(null);
+  const [careerProfile, setCareerProfile] = useState<CareerLevelUpProfile>(DEFAULT_CAREER_PROFILE);
+
+  useEffect(() => {
+    void fetchCareerProfile().then((p) => {
+      if (p) setCareerProfile(p);
+    });
+  }, []);
+
+  const handleSaveCareerProfile = async (updated: CareerLevelUpProfile) => {
+    try {
+      const saved = await saveCareerProfile(updated);
+      setCareerProfile(saved);
+      notify('Career profile & target topics saved to database.', 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save career profile.', 'error');
+    }
+  };
   const [scanStats, setScanStats] = useState<{
     rawFetched: number;
     ruleFilteredCount: number;
@@ -262,7 +284,10 @@ export function AdminAutopilot({
   }) => {
     setScanningCareerAdvisor(true);
     try {
-      const res = await scanCareerLevelUpProblems(params);
+      const res = await scanCareerLevelUpProblems({
+        ...params,
+        profile: careerProfile,
+      });
       setProblems(res.problems);
       setHiddenBelowThreshold([]);
       setFilteredOut([]);
@@ -370,6 +395,9 @@ export function AdminAutopilot({
     const fresh = createEmptyLabSession({
       title: problem.title,
       businessProblem: `${problem.anonymizedSummary}\n\nGeneric engineering direction: ${problem.genericDirection}`,
+      successMetric:
+        problem.interviewDefense?.benchmarkMetric ||
+        'Measure baseline vs candidate improvement with reproducible [LAB_RESULT_JSON] metrics',
       currentPlan: `1. Construct a synthetic test dataset covering edge cases.\n2. Benchmark baseline vs ${problem.genericDirection}.\n3. Record objective metrics via [LAB_RESULT_JSON] and publish reproducible bundle.`,
       executionTier: classified.tier,
       executionTierOverride: 'auto',
@@ -383,6 +411,10 @@ export function AdminAutopilot({
         stackTags: problem.stackTags,
         rubricTotal: problem.rubric.totalScore,
         sources: problem.sources,
+        resumeBullet: problem.resumeBullet,
+        interviewDefense: problem.interviewDefense,
+        targetCompanies: problem.targetCompanies,
+        baselineVsSolution: problem.baselineVsSolution,
       },
       referenceUrls: problem.sources.map((s) => s.url).slice(0, 6),
       cells: [
@@ -570,56 +602,6 @@ export function AdminAutopilot({
       notify(err instanceof Error ? err.message : 'Research Brief failed.', 'error');
     } finally {
       setSynthesizing(false);
-    }
-  };
-
-  const handleGenerateWorkingNotebook = async () => {
-    const base = activeLabRef.current;
-    if (!base.businessProblem.trim() && !base.title.trim()) {
-      notify('Add a problem statement before generating a working notebook.', 'error');
-      return;
-    }
-    setGeneratingNotebook(true);
-    try {
-      const res = await generateWorkingNotebook(base);
-      const mergedPackages = Array.from(
-        new Set([...(base.reproMetadata?.packages || []), ...(res.suggestedLibraries || [])]),
-      ).slice(0, 40);
-
-      const generatedCells = res.cells.map((c, idx) => ({
-        id: `cell_${Date.now().toString(36)}_${idx}`,
-        title: c.title,
-        language: c.language,
-        runtimeTarget: c.runtimeTarget,
-        code: c.code,
-        pinnedAsEvidence: idx === 0 || idx === res.cells.length - 1,
-      }));
-
-      const nextSession: LabSession = {
-        ...base,
-        status: base.status === 'researching' ? 'experimenting' : base.status,
-        successMetric: res.successMetric || base.successMetric,
-        currentPlan: res.currentPlan || base.currentPlan,
-        suggestedLibraries: res.suggestedLibraries.length > 0 ? res.suggestedLibraries : base.suggestedLibraries,
-        reproMetadata: {
-          ...base.reproMetadata,
-          packages: mergedPackages,
-        },
-        cells: generatedCells,
-      };
-      activeLabRef.current = nextSession;
-      setActiveLab(nextSession);
-      setActiveStep('studio');
-      await persistLab(nextSession, true);
-      void refreshWorkbenchStatus();
-      notify(
-        `Generated ${generatedCells.length}-cell working notebook via ${res.modelUsed}${res.fallbackNotice ? ` (${res.fallbackNotice})` : ''}.`,
-        'success',
-      );
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Working notebook generation failed.', 'error');
-    } finally {
-      setGeneratingNotebook(false);
     }
   };
 
@@ -1307,6 +1289,8 @@ export function AdminAutopilot({
           scanning={scanningProblems}
           scanningCareerAdvisor={scanningCareerAdvisor}
           careerAdvisorMeta={careerAdvisorMeta}
+          careerProfile={careerProfile}
+          onSaveCareerProfile={handleSaveCareerProfile}
           scanStats={scanStats}
           onScanProblems={handleScanProblems}
           onScanCareerAdvisor={handleScanCareerAdvisor}

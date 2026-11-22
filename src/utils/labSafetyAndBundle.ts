@@ -2209,6 +2209,44 @@ export function sanitizeLabForFirestore(session: LabSession): Omit<LabSession, '
               ? Math.max(0, Math.min(100, Math.round(Number(session.problemRef.rubricTotal))))
               : 0,
             sources: (session.problemRef.sources || []).slice(0, 8),
+            ...(session.problemRef.resumeBullet
+              ? { resumeBullet: String(session.problemRef.resumeBullet).slice(0, 600) }
+              : {}),
+            ...(session.problemRef.interviewDefense &&
+            typeof session.problemRef.interviewDefense === 'object'
+              ? {
+                  interviewDefense: {
+                    hook: String(session.problemRef.interviewDefense.hook || '').slice(0, 800),
+                    tradeoff: String(session.problemRef.interviewDefense.tradeoff || '').slice(0, 800),
+                    benchmarkMetric: String(
+                      session.problemRef.interviewDefense.benchmarkMetric || '',
+                    ).slice(0, 400),
+                  },
+                }
+              : {}),
+            ...(Array.isArray(session.problemRef.targetCompanies)
+              ? {
+                  targetCompanies: session.problemRef.targetCompanies
+                    .map((c) => String(c).trim().slice(0, 60))
+                    .filter(Boolean)
+                    .slice(0, 10),
+                }
+              : {}),
+            ...(session.problemRef.baselineVsSolution &&
+            typeof session.problemRef.baselineVsSolution === 'object'
+              ? {
+                  baselineVsSolution: {
+                    baseline: String(session.problemRef.baselineVsSolution.baseline || '').slice(
+                      0,
+                      800,
+                    ),
+                    candidate: String(session.problemRef.baselineVsSolution.candidate || '').slice(
+                      0,
+                      800,
+                    ),
+                  },
+                }
+              : {}),
           },
         }
       : {}),

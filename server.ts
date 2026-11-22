@@ -1208,21 +1208,60 @@ async function startServer() {
     }
   });
 
+  app.get('/api/autopilot/career-profile', requireAdminAuth, async (req, res) => {
+    try {
+      const { doc, getDoc } = await import('firebase/firestore');
+      const db = await getFirestoreDb();
+      const snap = await getDoc(doc(db, 'careerProfile', 'main'));
+      if (snap.exists()) {
+        return res.json(snap.data());
+      }
+      return res.json(null);
+    } catch {
+      return res.json(null);
+    }
+  });
+
+  app.put('/api/autopilot/career-profile', requireAdminAuth, async (req, res) => {
+    try {
+      const profile = req.body;
+      if (!profile || typeof profile !== 'object') {
+        return res.status(400).json({ error: 'Invalid profile data.' });
+      }
+      const { doc, setDoc } = await import('firebase/firestore');
+      const db = await getFirestoreDb();
+      const cleanProfile = {
+        ...profile,
+        id: 'main',
+        updatedAt: new Date().toISOString(),
+      };
+      await setDoc(doc(db, 'careerProfile', 'main'), cleanProfile, { merge: true });
+      return res.json({ ok: true, profile: cleanProfile });
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to save career profile.',
+      });
+    }
+  });
+
   app.post('/api/autopilot/problems/career-advisor', requireAdminAuth, async (req, res) => {
     try {
       const domainFocus = Array.isArray(req.body?.domainFocus)
         ? req.body.domainFocus
             .filter((d: unknown): d is string => typeof d === 'string' && d.trim().length > 0)
             .map((d: string) => d.trim().slice(0, 80))
-            .slice(0, 8)
+            .slice(0, 12)
         : [];
       const customGoal =
         typeof req.body?.customGoal === 'string' ? req.body.customGoal.trim().slice(0, 400) : '';
+      const profile =
+        req.body?.profile && typeof req.body.profile === 'object' ? req.body.profile : undefined;
       const ai = createGeminiClient();
       const result = await generateCareerLevelUpProblems({
         ai,
         domainFocus,
         customGoal,
+        profile,
       });
       return res.json(result);
     } catch (err) {

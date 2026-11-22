@@ -22,7 +22,10 @@ import type {
   LabSession,
   LabWebSearchMode,
 } from '../../../types.ts';
-import { resolveEffectiveExecutionTier } from '../../../utils/labSafetyAndBundle.ts';
+import {
+  computeContextReadiness,
+  resolveEffectiveExecutionTier,
+} from '../../../utils/labSafetyAndBundle.ts';
 import { MarkdownRenderer } from '../../MarkdownRenderer.tsx';
 
 interface LabChatbotPanelProps {
@@ -50,6 +53,8 @@ interface LabChatbotPanelProps {
   onRemoveSourceUrl: (url: string) => void;
   onRemoveCitation: (messageId: string, url: string) => void;
   onClearHistory: () => void;
+  onGenerateWorkingNotebook?: () => Promise<void>;
+  generatingNotebook?: boolean;
 }
 
 export default function LabChatbotPanel({
@@ -72,6 +77,8 @@ export default function LabChatbotPanel({
   onRemoveSourceUrl,
   onRemoveCitation,
   onClearHistory,
+  onGenerateWorkingNotebook,
+  generatingNotebook = false,
 }: LabChatbotPanelProps) {
   const [input, setInput] = useState('');
   const [showContextPack, setShowContextPack] = useState(false);
@@ -89,6 +96,7 @@ export default function LabChatbotPanel({
   }, [session.chatHistory.length, sending]);
 
   const effectiveTier = useMemo(() => resolveEffectiveExecutionTier(session).tier, [session]);
+  const readiness = useMemo(() => computeContextReadiness(session), [session]);
 
   const excludedSet = useMemo(
     () => new Set((session.excludedSourceUrls || []).map((u) => u.trim().toLowerCase())),
@@ -157,6 +165,77 @@ export default function LabChatbotPanel({
 
   return (
     <div className="space-y-4 min-w-0">
+      {/* Context Readiness Strip & Hydrogen Notebook Builder */}
+      <section className="rounded-[8px] border border-[var(--accent)]/40 bg-[var(--surface)] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-500" />
+            <span className="font-sans text-[13.5px] font-semibold text-[var(--fg)]">
+              Context Readiness &amp; Notebook Builder
+            </span>
+          </div>
+          <span className="font-mono text-[12px] font-semibold text-[var(--accent-text)] tabular-nums">
+            {readiness.score}% Scoped
+          </span>
+        </div>
+
+        {/* Progress bar */}
+        <div className="w-full h-1.5 bg-[var(--bg)] rounded-full overflow-hidden border border-[var(--border)]">
+          <div
+            className="h-full bg-[var(--accent)] transition-all duration-300"
+            style={{ width: `${readiness.score}%` }}
+          />
+        </div>
+
+        <p className="font-sans text-[12.5px] text-[var(--muted)] leading-snug">
+          {readiness.summary}
+        </p>
+
+        {/* Checkpoint pills */}
+        <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11.5px] font-mono">
+          {readiness.checks.map((chk) => (
+            <div
+              key={chk.key}
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-[4px] border ${
+                chk.met
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                  : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)]'
+              }`}
+            >
+              <Check className={`w-3 h-3 ${chk.met ? 'opacity-100' : 'opacity-30'}`} />
+              <span className="truncate">{chk.label}</span>
+            </div>
+          ))}
+        </div>
+
+        {/* Action Button: Generate Full Notebook with Hydrogen */}
+        {onGenerateWorkingNotebook && (
+          <div className="pt-2 border-t border-[var(--border)]/60 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+            <span className="font-mono text-[11px] text-[var(--muted)]">
+              Coding: <strong className="text-[var(--fg)]">Gemini 4 Hydrogen (Thinking HIGH)</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => void onGenerateWorkingNotebook()}
+              disabled={generatingNotebook}
+              className="cursor-pointer min-h-[38px] px-3.5 py-1.5 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 rounded-[5px] font-sans text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 transition-opacity shrink-0"
+            >
+              {generatingNotebook ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Synthesizing Multi-Cell Notebook…</span>
+                </>
+              ) : (
+                <>
+                  <Code2 className="w-3.5 h-3.5" />
+                  <span>Generate Full Notebook with Hydrogen →</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+      </section>
+
       {/* 6-Part Context Pack Inspector */}
       <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-3.5 space-y-2.5">
         <button
