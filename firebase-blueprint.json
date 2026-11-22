@@ -1,0 +1,586 @@
+{
+  "entities": {
+    "Post": {
+      "title": "Post",
+      "description": "Engineering blog post stored in Firestore",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "excerpt": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "bodyChunkCount": { "type": "number" },
+        "readTimeMinutes": { "type": "number" },
+        "order": { "type": "number" },
+        "series": { "type": "string", "maxLength": 120 },
+        "seriesOrder": { "type": "number" },
+        "tags": { "type": "array", "description": "Up to 10 tags" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "coverImageUrl": { "type": "string", "maxLength": 1040000 }
+      },
+      "required": ["slug", "title", "summary", "body", "tags", "status", "publishedAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Engineering case study stored in Firestore",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "oneLiner": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "stack": { "type": "array", "description": "Up to 20 stack items" },
+        "links": { "type": "object", "description": "Optional repo and demo URLs" },
+        "body": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "bodyChunkCount": { "type": "number" },
+        "readTimeMinutes": { "type": "number" },
+        "order": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "coverImageUrl": { "type": "string", "maxLength": 1040000 }
+      },
+      "required": ["slug", "title", "oneLiner", "stack", "links", "body", "order", "status"]
+    },
+    "SiteContent": {
+      "title": "SiteContent",
+      "description": "Editable site identity, Home intro, About page markdown, structured tech stacks, and public social links",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "homeHeadline": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "aboutTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "aboutBody": { "type": "string", "minLength": 1, "maxLength": 200000 },
+        "techStacks": { "type": "array", "description": "Up to 12 stack category lines" },
+        "careerTimeline": {
+          "type": "array",
+          "description": "Up to 15 career timeline entries ({ role, company, period, location, summary })"
+        },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "githubUrl": { "type": "string", "maxLength": 300 },
+        "linkedinUrl": { "type": "string", "maxLength": 300 },
+        "resumeUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "homeHeadline",
+        "aboutTitle",
+        "aboutBody",
+        "email",
+        "githubUrl",
+        "linkedinUrl",
+        "resumeUrl",
+        "updatedAt"
+      ]
+    },
+    "Media": {
+      "title": "Media",
+      "description": "Compressed diagrams and images referenced by ID from posts and projects",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "dataUrl": { "type": "string", "minLength": 1, "maxLength": 1040000 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": ["name", "dataUrl", "sizeBytes", "createdAt"]
+    },
+    "Resume": {
+      "title": "Resume",
+      "description": "Singleton Resume PDF stored in Firestore with strict public read-only access and admin-only writes",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "mimeType": { "type": "string", "enum": ["application/pdf"] },
+        "sizeBytes": { "type": "number" },
+        "dataBase64": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 1020000,
+          "pattern": "^[A-Za-z0-9+/=]+$"
+        },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": ["fileName", "mimeType", "sizeBytes", "dataBase64", "updatedAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Public display profile for signed-in Google users without storing PII emails",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "photoURL", "createdAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Reader comment attached to a published post or project",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["post", "project"] },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 600 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemType", "itemId", "uid", "displayName", "photoURL", "text", "createdAt"]
+    },
+    "Like": {
+      "title": "Like",
+      "description": "Deterministic per-user reaction document for a post or project",
+      "type": "object",
+      "properties": {
+        "itemType": { "type": "string", "enum": ["post", "project"] },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemType", "itemId", "uid", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Contact inquiry sent by an authenticated verified visitor; readable only by admin",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "message", "createdAt"]
+    },
+    "View": {
+      "title": "View",
+      "description": "Per-item view counter with monotonic +1 increment rules",
+      "type": "object",
+      "properties": {
+        "count": { "type": "number" },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": ["count", "updatedAt"]
+    },
+    "DailyStat": {
+      "title": "DailyStat",
+      "description": "Daily usage and traffic aggregate keyed by YYYY-MM-DD",
+      "type": "object",
+      "properties": {
+        "reads": { "type": "number" },
+        "writes": { "type": "number" },
+        "deletes": { "type": "number" },
+        "bytesRead": { "type": "number" },
+        "pageViews": { "type": "number" },
+        "visitors": { "type": "number" },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      }
+    },
+    "BodyChunk": {
+      "title": "BodyChunk",
+      "description": "Ordered markdown content chunk enabling unlimited-length posts and project write-ups",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "content": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "status": { "type": "string", "enum": ["draft", "published"] }
+      },
+      "required": ["index", "content", "status"]
+    },
+    "AutopilotConfig": {
+      "title": "AutopilotConfig",
+      "description": "Admin-only configuration for the Editorial Autopilot research and publishing engine",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["manual", "automated"] },
+        "selectedFields": { "type": "array", "description": "Up to 10 selected topic beats" },
+        "customTopics": { "type": "array", "description": "Up to 10 custom topic keywords" },
+        "excludedKeywords": { "type": "array", "description": "Up to 20 blocked keywords to filter out noise" },
+        "enabledSources": { "type": "array", "description": "Up to 10 enabled discovery feeds including google-news" },
+        "strictKeywordMatch": { "type": "boolean" },
+        "customPrompt": { "type": "string", "maxLength": 6000 },
+        "dailyTarget": { "type": "number" },
+        "publishBehavior": { "type": "string", "enum": ["auto", "queue"] },
+        "breakoutAutoTrigger": { "type": "boolean" },
+        "intervalHours": { "type": "number" },
+        "gmailNotifyEnabled": { "type": "boolean" },
+        "recentNarrativeArcs": { "type": "array", "description": "Up to 10 recent narrative arc IDs for rotation" },
+        "lastScanAt": { "type": "string", "maxLength": 64 },
+        "lastAutoPublishDate": { "type": "string", "maxLength": 32 },
+        "publishedCountToday": { "type": "number" },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "mode",
+        "selectedFields",
+        "customTopics",
+        "dailyTarget",
+        "publishBehavior",
+        "breakoutAutoTrigger",
+        "intervalHours",
+        "gmailNotifyEnabled",
+        "recentNarrativeArcs",
+        "updatedAt"
+      ]
+    },
+    "AutopilotDraft": {
+      "title": "AutopilotDraft",
+      "description": "Admin-only researched and self-reviewed article candidate in the Autopilot queue",
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9-]+$"
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "excerpt": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "tags": { "type": "array", "description": "Up to 10 tags" },
+        "field": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "narrativeArc": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "signalSource": { "type": "string", "maxLength": 120 },
+        "isBreakout": { "type": "boolean" },
+        "sources": { "type": "array", "description": "Up to 12 attributed source objects" },
+        "povSummary": { "type": "string", "maxLength": 1200 },
+        "reviewPassed": { "type": "boolean" },
+        "reviewSummary": { "type": "string", "maxLength": 1200 },
+        "wordCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["queued", "published", "discarded"] },
+        "scheduledFor": { "type": "string", "maxLength": 64 },
+        "publishedPostId": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "slug",
+        "title",
+        "excerpt",
+        "summary",
+        "body",
+        "tags",
+        "field",
+        "narrativeArc",
+        "isBreakout",
+        "sources",
+        "reviewPassed",
+        "wordCount",
+        "status",
+        "createdAt"
+      ]
+    },
+    "AutopilotRun": {
+      "title": "AutopilotRun",
+      "description": "Admin-only execution audit log for 6-hour cycles, breakout triggers, and manual runs",
+      "type": "object",
+      "properties": {
+        "triggerType": { "type": "string", "enum": ["scheduled_6h", "breakout", "manual", "buffer_sync"] },
+        "signalsScanned": { "type": "number" },
+        "postsGenerated": { "type": "number" },
+        "postsReviewedPassed": { "type": "number" },
+        "postsPublished": { "type": "number" },
+        "emailSent": { "type": "boolean" },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "triggerType",
+        "signalsScanned",
+        "postsGenerated",
+        "postsReviewedPassed",
+        "postsPublished",
+        "emailSent",
+        "createdAt"
+      ]
+    },
+    "BillingGuardConfig": {
+      "title": "BillingGuardConfig",
+      "description": "Admin-only zero-bill protection settings, AI/Firestore hard caps, and GCP billing setup checklist state",
+      "type": "object",
+      "properties": {
+        "zeroBillMode": { "type": "boolean" },
+        "emergencyAiKillSwitch": { "type": "boolean" },
+        "allowSearchGrounding": { "type": "boolean" },
+        "allowBackgroundAutopilot": { "type": "boolean" },
+        "dailyGeminiCallCap": { "type": "number" },
+        "flashLiteDailyCallCap": { "type": "number" },
+        "hydrogenDailyCallCap": { "type": "number" },
+        "rpmLimit": { "type": "number" },
+        "dailyGeminiTokenCap": { "type": "number" },
+        "monthlyGeminiTokenCap": { "type": "number" },
+        "monthlyBudgetCapUsd": { "type": "number" },
+        "firestoreReadAlertPct": { "type": "number" },
+        "firestoreWriteAlertPct": { "type": "number" },
+        "completedChecklistIds": { "type": "array", "description": "Up to 20 completed GCP billing setup step IDs" },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "zeroBillMode",
+        "emergencyAiKillSwitch",
+        "allowSearchGrounding",
+        "allowBackgroundAutopilot",
+        "dailyGeminiCallCap",
+        "dailyGeminiTokenCap",
+        "monthlyGeminiTokenCap",
+        "monthlyBudgetCapUsd",
+        "firestoreReadAlertPct",
+        "firestoreWriteAlertPct",
+        "completedChecklistIds",
+        "updatedAt"
+      ]
+    },
+    "BillingDaily": {
+      "title": "BillingDaily",
+      "description": "Admin-only daily AI token, cost estimate, and cache savings ledger keyed by YYYY-MM-DD",
+      "type": "object",
+      "properties": {
+        "geminiCalls": { "type": "number" },
+        "geminiBlockedCalls": { "type": "number" },
+        "geminiInputTokens": { "type": "number" },
+        "geminiOutputTokens": { "type": "number" },
+        "geminiThinkingTokens": { "type": "number" },
+        "geminiGroundedCalls": { "type": "number" },
+        "estimatedPaidCostMicros": { "type": "number" },
+        "serverRequests": { "type": "number" },
+        "cacheHitsSaved": { "type": "number" },
+        "bytesSavedByCache": { "type": "number" },
+        "rateLimitedRequests": { "type": "number" },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "geminiCalls",
+        "geminiBlockedCalls",
+        "geminiInputTokens",
+        "geminiOutputTokens",
+        "geminiThinkingTokens",
+        "geminiGroundedCalls",
+        "estimatedPaidCostMicros",
+        "serverRequests",
+        "cacheHitsSaved",
+        "bytesSavedByCache",
+        "rateLimitedRequests",
+        "updatedAt"
+      ]
+    },
+    "AutopilotProblem": {
+      "title": "AutopilotProblem",
+      "description": "Admin-only verified engineering problem discovered via official APIs (anonymized, links only) scored against a 6-criterion rubric",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "anonymizedSummary": { "type": "string", "maxLength": 1200 },
+        "stackTags": { "type": "array", "description": "Up to 6 stack tags" },
+        "genericDirection": { "type": "string", "maxLength": 600 },
+        "sources": { "type": "array", "description": "Up to 8 verified public HTTPS source links (no copied bodies or usernames)" },
+        "priorArtLinks": { "type": "array", "description": "Up to 6 official prior art links (GitHub repos & SO accepted answers)" },
+        "signalKind": { "type": "string", "enum": ["practitioner_need", "research_signal"] },
+        "executionTier": { "type": "string", "enum": ["github_actions_cpu", "colab_heavy", "browser_quick"] },
+        "executionReason": { "type": "string", "maxLength": 300 },
+        "suggestedLibraries": { "type": "array", "description": "Up to 12 suggested Python libraries" },
+        "rank": { "type": "number" },
+        "percentile": { "type": "number" },
+        "rubric": { "type": "object", "description": "7-criterion engineering rubric scores and absolute weighted total" },
+        "status": { "type": "string", "enum": ["new", "saved", "investigating", "archived"] },
+        "discoveredAt": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "title",
+        "anonymizedSummary",
+        "stackTags",
+        "genericDirection",
+        "sources",
+        "rubric",
+        "status",
+        "discoveredAt",
+        "updatedAt"
+      ]
+    },
+    "AutopilotLab": {
+      "title": "AutopilotLab",
+      "description": "Admin-only lightweight engineering lab metadata: code cells without raw outputs, pinned metrics/takeaways, reproducibility metadata, Colab Drive link, GitHub repo/Actions link, observations, and draft",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "field": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["researching", "experimenting", "drafting", "exported"] },
+        "currentStep": { "type": "number", "description": "Guided workflow stage 1..5" },
+        "businessProblem": { "type": "string", "maxLength": 4000 },
+        "successMetric": { "type": "string", "maxLength": 600 },
+        "currentPlan": { "type": "string", "maxLength": 3000 },
+        "executionTier": { "type": "string", "enum": ["github_actions_cpu", "colab_heavy", "browser_quick"] },
+        "executionTierOverride": { "type": "string", "enum": ["auto", "github_actions_cpu", "colab_heavy", "browser_quick"] },
+        "executionReason": { "type": "string", "maxLength": 300 },
+        "suggestedLibraries": { "type": "array", "description": "Up to 12 Python libraries" },
+        "excludedSourceUrls": { "type": "array", "description": "Up to 30 user-removed source URLs" },
+        "includeFileUploadHelper": { "type": "boolean" },
+        "preferredModelTier": { "type": "string", "enum": ["auto", "lite", "hydrogen"] },
+        "chatMessageCount": { "type": "number" },
+        "problemRef": { "type": "object", "description": "Linked verified problem reference" },
+        "signalIds": { "type": "array", "description": "Up to 10 linked signal IDs" },
+        "signals": { "type": "array", "description": "Up to 8 linked signal snapshots" },
+        "referenceUrls": { "type": "array", "description": "Up to 10 verified HTTPS reference URLs" },
+        "dossier": { "type": "object", "description": "Optional structured research dossier map" },
+        "cells": { "type": "array", "description": "Up to 25 code/markdown cells with compact bounded run outputs (no base64 blobs)" },
+        "runHistory": { "type": "array", "description": "Up to 15 compact execution records across browser, Colab, and Actions" },
+        "pinnedMetrics": { "type": "array", "description": "Up to 24 compact structured benchmark KPIs" },
+        "pinnedTakeaways": { "type": "array", "description": "Up to 12 concise pinned findings" },
+        "reproMetadata": { "type": "object", "description": "Hardware, runtime, Python version, pip packages, dataset and database sources" },
+        "colabSync": { "type": "object", "description": "Google Drive .ipynb file ID, name, and Colab link (no OAuth tokens)" },
+        "githubSync": { "type": "object", "description": "GitHub repository folder and public Colab-GitHub badge URL (no OAuth tokens)" },
+        "actionsRun": { "type": "object", "description": "Optional GitHub Actions CPU workflow_dispatch run state" },
+        "observations": { "type": "object", "description": "First-hand human observations and verdict" },
+        "chatHistory": { "type": "array", "description": "Kept empty on parent doc; persisted in chatMessages subcollection" },
+        "draft": { "type": "object", "description": "Co-edited Markdown draft state before handoff to Writing posts" },
+        "createdAt": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "updatedAt": { "type": "string", "minLength": 4, "maxLength": 64 }
+      },
+      "required": [
+        "title",
+        "field",
+        "status",
+        "businessProblem",
+        "signalIds",
+        "signals",
+        "referenceUrls",
+        "cells",
+        "observations",
+        "chatHistory",
+        "draft",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LabChatMessage": {
+      "title": "LabChatMessage",
+      "description": "Admin-only Lab Co-Pilot chat message stored in capped autopilotLabs/{labId}/chatMessages subcollection",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "mode": { "type": "string", "enum": ["brainstorm", "code", "coedit"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 30000 },
+        "createdAt": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "webSearchMode": { "type": "string", "enum": ["off", "docs_research", "free", "google"] },
+        "groundedUsed": { "type": "boolean" },
+        "citations": { "type": "array", "description": "Up to 10 allowlisted technical citations" },
+        "removedCitationUrls": { "type": "array", "description": "Up to 12 removed citation URLs" },
+        "suggestedCells": { "type": "array", "description": "Up to 4 runnable code suggestions" },
+        "suggestions": { "type": "array", "description": "Up to 6 clickable AI follow-up suggestions" },
+        "draftPatch": { "type": "object", "description": "Optional structured co-edit draft patch" }
+      },
+      "required": ["id", "role", "mode", "text", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/Post" },
+      "description": "Publicly readable when status == 'published'; admin-only drafts and writes"
+    },
+    "/posts/{postId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/BodyChunk" },
+      "description": "Ordered markdown body chunks for long posts; readable when status == 'published' or admin"
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Publicly readable when status == 'published'; admin-only drafts and writes"
+    },
+    "/projects/{projectId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/BodyChunk" },
+      "description": "Ordered markdown body chunks for long projects; readable when status == 'published' or admin"
+    },
+    "/siteContent/{docId}": {
+      "schema": { "$ref": "#/entities/SiteContent" },
+      "description": "Publicly readable singleton site copy ('main'); admin-only writes"
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/Media" },
+      "description": "Single-document public read by ID; admin-only list and writes"
+    },
+    "/resume/{docId}": {
+      "schema": { "$ref": "#/entities/Resume" },
+      "description": "Public read-only single document ('main'); admin-only list, create, update, delete"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Owner/admin single-document get; verified owner create/update; admin list/delete"
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "Publicly readable item comments; verified owner create and owner/admin delete"
+    },
+    "/likes/{likeId}": {
+      "schema": { "$ref": "#/entities/Like" },
+      "description": "Publicly readable deterministic likes; verified owner create and owner/admin delete"
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Admin-only read/delete; verified authenticated create with uid match"
+    },
+    "/views/{viewId}": {
+      "schema": { "$ref": "#/entities/View" },
+      "description": "Admin-only read/delete; bounded +1 counter create/update"
+    },
+    "/stats/{day}": {
+      "schema": { "$ref": "#/entities/DailyStat" },
+      "description": "Admin-only read/delete; bounded daily telemetry increments"
+    },
+    "/autopilotConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AutopilotConfig" },
+      "description": "Admin-only singleton autopilot settings ('main')"
+    },
+    "/autopilotQueue/{draftId}": {
+      "schema": { "$ref": "#/entities/AutopilotDraft" },
+      "description": "Admin-only researched and reviewed article queue"
+    },
+    "/autopilotRuns/{runId}": {
+      "schema": { "$ref": "#/entities/AutopilotRun" },
+      "description": "Admin-only autopilot execution audit logs"
+    },
+    "/autopilotProblems/{problemId}": {
+      "schema": { "$ref": "#/entities/AutopilotProblem" },
+      "description": "Admin-only verified engineering problems from official APIs scored by 6-criterion rubric"
+    },
+    "/autopilotLabs/{labId}": {
+      "schema": { "$ref": "#/entities/AutopilotLab" },
+      "description": "Admin-only lightweight engineering lab sessions with pinned metrics, reproducibility metadata, Colab Drive link, and GitHub bundle/Actions link"
+    },
+    "/autopilotLabs/{labId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/LabChatMessage" },
+      "description": "Admin-only capped Lab Co-Pilot chat messages subcollection"
+    },
+    "/billingConfig/{docId}": {
+      "schema": { "$ref": "#/entities/BillingGuardConfig" },
+      "description": "Admin-only singleton zero-bill guardrails and GCP billing setup checklist ('main')"
+    },
+    "/billingDaily/{day}": {
+      "schema": { "$ref": "#/entities/BillingDaily" },
+      "description": "Admin-only daily AI usage, estimated cost, and cache savings ledger keyed by YYYY-MM-DD"
+    }
+  }
+}

@@ -1,0 +1,809 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 1 && slug.size() <= 160 && slug.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isValidDayId(day) {
+      return day is string && day.size() == 10 && day.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidDateString(val) {
+      return val is string && val.size() >= 4 && val.size() <= 64;
+    }
+
+    function isSafeUrlOrPath(url) {
+      return url is string && (
+        url == ''
+        || (
+          url.size() <= 300
+          && (url.matches('^https?://.*') || url.matches('^/[^/].*'))
+        )
+      );
+    }
+
+    function isSafeImageRef(url) {
+      return url is string && (
+        url == ''
+        || (
+          url.size() <= 1040000
+          && (
+            url.matches('^https?://.*')
+            || url.matches('^/[^/].*')
+            || url.matches('^data:image/(png|jpeg|webp|gif|svg\\+xml);.*')
+          )
+        )
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'pushkarajchaudhary@gmail.com';
+    }
+
+    function isValidChunkId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 16 && id.matches('^[0-9]+$');
+    }
+
+    function isValidBodyChunk(data) {
+      return data.keys().hasAll(['index', 'content', 'status'])
+        && data.keys().hasOnly(['index', 'content', 'status'])
+        && data.index is int && data.index >= 0 && data.index < 500
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 900000
+        && data.status in ['draft', 'published'];
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'summary', 'body', 'tags', 'status', 'publishedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'summary', 'excerpt', 'body', 'tags', 'status', 'publishedAt', 'updatedAt',
+          'coverImageUrl', 'bodyChunkCount', 'readTimeMinutes', 'order', 'series', 'seriesOrder'
+        ])
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.summary is string && data.summary.size() <= 500
+        && (!('excerpt' in data) || (data.excerpt is string && data.excerpt.size() <= 160))
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 900000
+        && data.tags is list && data.tags.size() <= 10
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() >= 1 && data.tags[0].size() <= 40))
+        && data.status in ['draft', 'published']
+        && data.publishedAt is string && data.publishedAt.size() <= 64
+        && isValidDateString(data.updatedAt)
+        && (!('coverImageUrl' in data) || isSafeImageRef(data.coverImageUrl))
+        && (!('bodyChunkCount' in data) || (data.bodyChunkCount is int && data.bodyChunkCount >= 0 && data.bodyChunkCount <= 500))
+        && (!('readTimeMinutes' in data) || (data.readTimeMinutes is int && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 10000))
+        && (!('order' in data) || (data.order is number && data.order >= 0 && data.order <= 10000))
+        && (!('series' in data) || (data.series is string && data.series.size() <= 120))
+        && (!('seriesOrder' in data) || (data.seriesOrder is int && data.seriesOrder >= 0 && data.seriesOrder <= 500));
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'oneLiner', 'stack', 'links', 'body', 'order', 'status'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'oneLiner', 'stack', 'links', 'body', 'order', 'status',
+          'coverImageUrl', 'bodyChunkCount', 'readTimeMinutes'
+        ])
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9\\-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.oneLiner is string && data.oneLiner.size() >= 1 && data.oneLiner.size() <= 500
+        && data.stack is list && data.stack.size() <= 20
+        && (data.stack.size() == 0 || (data.stack[0] is string && data.stack[0].size() >= 1 && data.stack[0].size() <= 60))
+        && data.links is map
+        && data.links.keys().hasOnly(['repo', 'demo'])
+        && (!('repo' in data.links) || isSafeUrlOrPath(data.links.repo))
+        && (!('demo' in data.links) || isSafeUrlOrPath(data.links.demo))
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 900000
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.status in ['draft', 'published']
+        && (!('coverImageUrl' in data) || isSafeImageRef(data.coverImageUrl))
+        && (!('bodyChunkCount' in data) || (data.bodyChunkCount is int && data.bodyChunkCount >= 0 && data.bodyChunkCount <= 500))
+        && (!('readTimeMinutes' in data) || (data.readTimeMinutes is int && data.readTimeMinutes >= 1 && data.readTimeMinutes <= 10000));
+    }
+
+    function isValidCareerEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['role', 'company', 'period', 'location', 'summary'])
+        && entry.keys().hasOnly(['role', 'company', 'period', 'location', 'summary'])
+        && entry.role is string && entry.role.size() >= 1 && entry.role.size() <= 160
+        && entry.company is string && entry.company.size() >= 1 && entry.company.size() <= 160
+        && entry.period is string && entry.period.size() >= 1 && entry.period.size() <= 80
+        && entry.location is string && entry.location.size() <= 120
+        && entry.summary is string && entry.summary.size() <= 800;
+    }
+
+    function isValidSiteContent(data) {
+      return data.keys().hasAll([
+          'homeHeadline', 'aboutTitle', 'aboutBody', 'email', 'githubUrl', 'linkedinUrl', 'resumeUrl', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'siteName', 'location', 'homeHeadline', 'aboutTitle', 'aboutBody', 'techStacks', 'careerTimeline', 'email', 'githubUrl', 'linkedinUrl', 'resumeUrl', 'updatedAt'
+        ])
+        && (!('siteName' in data) || (data.siteName is string && data.siteName.size() >= 1 && data.siteName.size() <= 120))
+        && (!('location' in data) || (data.location is string && data.location.size() >= 1 && data.location.size() <= 120))
+        && data.homeHeadline is string && data.homeHeadline.size() >= 1 && data.homeHeadline.size() <= 500
+        && data.aboutTitle is string && data.aboutTitle.size() >= 1 && data.aboutTitle.size() <= 120
+        && data.aboutBody is string && data.aboutBody.size() >= 1 && data.aboutBody.size() <= 200000
+        && (!('techStacks' in data) || (data.techStacks is list && data.techStacks.size() <= 12 && (data.techStacks.size() == 0 || (data.techStacks[0] is string && data.techStacks[0].size() >= 1 && data.techStacks[0].size() <= 400))))
+        && (!('careerTimeline' in data) || (data.careerTimeline is list && data.careerTimeline.size() <= 15 && (data.careerTimeline.size() == 0 || isValidCareerEntry(data.careerTimeline[0]))))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isSafeUrlOrPath(data.githubUrl)
+        && isSafeUrlOrPath(data.linkedinUrl)
+        && isSafeUrlOrPath(data.resumeUrl)
+        && isValidDateString(data.updatedAt);
+    }
+
+    function isValidMedia(data) {
+      return data.keys().hasAll(['name', 'dataUrl', 'sizeBytes', 'createdAt'])
+        && data.keys().hasOnly(['name', 'dataUrl', 'sizeBytes', 'createdAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.dataUrl is string && data.dataUrl.size() >= 1 && data.dataUrl.size() <= 1040000
+        && data.dataUrl.matches('^data:image/(png|jpeg|webp|gif|svg\\+xml);.*')
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 1048576
+        && isValidDateString(data.createdAt);
+    }
+
+    function isValidResume(data) {
+      return data.keys().hasAll(['fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'updatedAt'])
+        && data.keys().hasOnly(['fileName', 'mimeType', 'sizeBytes', 'dataBase64', 'updatedAt'])
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 180
+        && data.mimeType == 'application/pdf'
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 750000
+        && data.dataBase64 is string && data.dataBase64.size() >= 16 && data.dataBase64.size() <= 1020000
+        && data.dataBase64.matches('^[A-Za-z0-9+/=]+$')
+        && isValidDateString(data.updatedAt);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'photoURL', 'createdAt'])
+        && data.keys().hasOnly(['displayName', 'photoURL', 'createdAt'])
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 600
+        && (data.photoURL == '' || data.photoURL.matches('^https://.*'))
+        && (data.createdAt is timestamp || isValidDateString(data.createdAt));
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['itemType', 'itemId', 'uid', 'displayName', 'photoURL', 'text', 'createdAt'])
+        && data.keys().hasOnly(['itemType', 'itemId', 'uid', 'displayName', 'photoURL', 'text', 'createdAt'])
+        && isSignedIn()
+        && data.uid == request.auth.uid
+        && data.itemType in ['post', 'project']
+        && isValidId(data.itemId)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.photoURL is string && data.photoURL.size() <= 600
+        && (data.photoURL == '' || data.photoURL.matches('^https://.*'))
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 1000
+        && data.createdAt == request.time;
+    }
+
+    function isValidLike(data, likeId) {
+      return data.keys().hasAll(['itemType', 'itemId', 'uid', 'createdAt'])
+        && data.keys().hasOnly(['itemType', 'itemId', 'uid', 'createdAt'])
+        && isSignedIn()
+        && data.uid == request.auth.uid
+        && data.itemType in ['post', 'project']
+        && isValidId(data.itemId)
+        && likeId == data.itemType + '_' + data.itemId + '_' + request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'message', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'name', 'email', 'message', 'createdAt'])
+        && isSignedIn()
+        && data.uid == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2000
+        && data.createdAt == request.time;
+    }
+
+    function isValidView(data) {
+      return data.keys().hasOnly(['count', 'updatedAt'])
+        && data.keys().hasAll(['count', 'updatedAt'])
+        && data.count is int
+        && isValidDateString(data.updatedAt);
+    }
+
+    function isValidStat(data) {
+      return data.keys().hasOnly(['reads', 'writes', 'deletes', 'bytesRead', 'pageViews', 'visitors', 'updatedAt'])
+        && (!('reads' in data) || (data.reads is number && data.reads >= 0 && data.reads <= 10000000))
+        && (!('writes' in data) || (data.writes is number && data.writes >= 0 && data.writes <= 10000000))
+        && (!('deletes' in data) || (data.deletes is number && data.deletes >= 0 && data.deletes <= 10000000))
+        && (!('bytesRead' in data) || (data.bytesRead is number && data.bytesRead >= 0 && data.bytesRead <= 100000000000))
+        && (!('pageViews' in data) || (data.pageViews is number && data.pageViews >= 0 && data.pageViews <= 10000000))
+        && (!('visitors' in data) || (data.visitors is number && data.visitors >= 0 && data.visitors <= 10000000))
+        && (!('updatedAt' in data) || isValidDateString(data.updatedAt));
+    }
+
+    function isValidAutopilotConfig(data) {
+      return data.keys().hasAll([
+          'mode', 'selectedFields', 'customTopics', 'dailyTarget', 'publishBehavior',
+          'breakoutAutoTrigger', 'intervalHours', 'gmailNotifyEnabled', 'recentNarrativeArcs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'mode', 'selectedFields', 'customTopics', 'excludedKeywords', 'enabledSources',
+          'strictKeywordMatch', 'customPrompt', 'dailyTarget', 'publishBehavior',
+          'breakoutAutoTrigger', 'intervalHours', 'gmailNotifyEnabled', 'recentNarrativeArcs',
+          'lastScanAt', 'lastAutoPublishDate', 'publishedCountToday', 'updatedAt'
+        ])
+        && data.mode in ['manual', 'automated']
+        && data.selectedFields is list && data.selectedFields.size() <= 10
+        && (data.selectedFields.size() == 0 || data.selectedFields[0] is string)
+        && data.customTopics is list && data.customTopics.size() <= 10
+        && (data.customTopics.size() == 0 || data.customTopics[0] is string)
+        && (!('excludedKeywords' in data) || (data.excludedKeywords is list && data.excludedKeywords.size() <= 20 && (data.excludedKeywords.size() == 0 || data.excludedKeywords[0] is string)))
+        && (!('enabledSources' in data) || (data.enabledSources is list && data.enabledSources.size() <= 10 && (data.enabledSources.size() == 0 || data.enabledSources[0] is string)))
+        && (!('strictKeywordMatch' in data) || data.strictKeywordMatch is bool)
+        && (!('customPrompt' in data) || (data.customPrompt is string && data.customPrompt.size() <= 6000))
+        && data.dailyTarget is number && data.dailyTarget >= 1 && data.dailyTarget <= 5
+        && data.publishBehavior in ['auto', 'queue']
+        && data.breakoutAutoTrigger is bool
+        && data.intervalHours is number && data.intervalHours >= 1 && data.intervalHours <= 24
+        && data.gmailNotifyEnabled is bool
+        && data.recentNarrativeArcs is list && data.recentNarrativeArcs.size() <= 10
+        && (data.recentNarrativeArcs.size() == 0 || data.recentNarrativeArcs[0] is string)
+        && (!('lastScanAt' in data) || (data.lastScanAt is string && data.lastScanAt.size() <= 64))
+        && (!('lastAutoPublishDate' in data) || (data.lastAutoPublishDate is string && data.lastAutoPublishDate.size() <= 32))
+        && (!('publishedCountToday' in data) || (data.publishedCountToday is number && data.publishedCountToday >= 0 && data.publishedCountToday <= 50))
+        && isValidDateString(data.updatedAt);
+    }
+
+    function isValidAutopilotDraft(data) {
+      return data.keys().hasAll([
+          'slug', 'title', 'excerpt', 'summary', 'body', 'tags', 'field',
+          'narrativeArc', 'isBreakout', 'sources', 'reviewPassed', 'wordCount', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'slug', 'title', 'excerpt', 'summary', 'body', 'tags', 'field',
+          'narrativeArc', 'signalSource', 'isBreakout', 'sources', 'povSummary',
+          'reviewPassed', 'reviewSummary', 'wordCount', 'status', 'scheduledFor', 'publishedPostId', 'createdAt'
+        ])
+        && isValidSlug(data.slug)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.excerpt is string && data.excerpt.size() >= 1 && data.excerpt.size() <= 160
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 900000
+        && data.tags is list && data.tags.size() <= 10
+        && (data.tags.size() == 0 || data.tags[0] is string)
+        && data.field is string && data.field.size() >= 1 && data.field.size() <= 120
+        && data.narrativeArc is string && data.narrativeArc.size() >= 1 && data.narrativeArc.size() <= 120
+        && (!('signalSource' in data) || (data.signalSource is string && data.signalSource.size() <= 120))
+        && data.isBreakout is bool
+        && data.sources is list && data.sources.size() <= 12
+        && (!('povSummary' in data) || (data.povSummary is string && data.povSummary.size() <= 1200))
+        && data.reviewPassed is bool
+        && (!('reviewSummary' in data) || (data.reviewSummary is string && data.reviewSummary.size() <= 1200))
+        && data.wordCount is number && data.wordCount >= 0 && data.wordCount <= 50000
+        && data.status in ['queued', 'published', 'discarded']
+        && (!('scheduledFor' in data) || (data.scheduledFor is string && data.scheduledFor.size() <= 64))
+        && (!('publishedPostId' in data) || (data.publishedPostId is string && data.publishedPostId.size() <= 160))
+        && isValidDateString(data.createdAt);
+    }
+
+    function isValidAutopilotRun(data) {
+      return data.keys().hasAll([
+          'triggerType', 'signalsScanned', 'postsGenerated',
+          'postsReviewedPassed', 'postsPublished', 'emailSent', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'triggerType', 'signalsScanned', 'postsGenerated',
+          'postsReviewedPassed', 'postsPublished', 'emailSent', 'note', 'createdAt'
+        ])
+        && data.triggerType in ['scheduled_6h', 'breakout', 'manual', 'buffer_sync']
+        && data.signalsScanned is number && data.signalsScanned >= 0 && data.signalsScanned <= 500
+        && data.postsGenerated is number && data.postsGenerated >= 0 && data.postsGenerated <= 20
+        && data.postsReviewedPassed is number && data.postsReviewedPassed >= 0 && data.postsReviewedPassed <= 20
+        && data.postsPublished is number && data.postsPublished >= 0 && data.postsPublished <= 20
+        && data.emailSent is bool
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && isValidDateString(data.createdAt);
+    }
+
+    function isValidLabColabSync(syncData) {
+      return syncData is map
+        && syncData.keys().hasAll(['driveFileId', 'driveFileName', 'colabUrl'])
+        && syncData.keys().hasOnly(['driveFileId', 'driveFileName', 'colabUrl', 'lastSyncedAt', 'lastMetricsSyncedAt', 'lastPulledAt', 'includeBridgeCell'])
+        && syncData.driveFileId is string && syncData.driveFileId.size() >= 1 && syncData.driveFileId.size() <= 200
+        && syncData.driveFileName is string && syncData.driveFileName.size() >= 1 && syncData.driveFileName.size() <= 200
+        && syncData.colabUrl is string && syncData.colabUrl.size() <= 340 && syncData.colabUrl.matches('^https://colab\\.research\\.google\\.com/.*')
+        && (!('lastSyncedAt' in syncData) || isValidDateString(syncData.lastSyncedAt))
+        && (!('lastMetricsSyncedAt' in syncData) || isValidDateString(syncData.lastMetricsSyncedAt))
+        && (!('lastPulledAt' in syncData) || isValidDateString(syncData.lastPulledAt))
+        && (!('includeBridgeCell' in syncData) || syncData.includeBridgeCell is bool);
+    }
+
+    function isValidLabGitHubSync(ghData) {
+      return ghData is map
+        && ghData.keys().hasAll(['owner', 'repo', 'branch', 'folderPath', 'repoFolderUrl', 'colabGithubUrl'])
+        && ghData.keys().hasOnly([
+          'owner', 'repo', 'branch', 'folderPath', 'repoFolderUrl', 'colabGithubUrl',
+          'lastCommitSha', 'lastPushedAt', 'safetyScanPassedAt'
+        ])
+        && ghData.owner is string && ghData.owner.size() >= 1 && ghData.owner.size() <= 100
+        && ghData.repo is string && ghData.repo.size() >= 1 && ghData.repo.size() <= 120
+        && ghData.branch is string && ghData.branch.size() >= 1 && ghData.branch.size() <= 80
+        && ghData.folderPath is string && ghData.folderPath.size() >= 1 && ghData.folderPath.size() <= 200
+        && ghData.repoFolderUrl is string && ghData.repoFolderUrl.size() <= 300 && ghData.repoFolderUrl.matches('^https://github\\.com/.*')
+        && ghData.colabGithubUrl is string && ghData.colabGithubUrl.size() <= 340 && ghData.colabGithubUrl.matches('^https://colab\\.research\\.google\\.com/github/.*')
+        && (!('lastCommitSha' in ghData) || (ghData.lastCommitSha is string && ghData.lastCommitSha.size() <= 64))
+        && (!('lastPushedAt' in ghData) || isValidDateString(ghData.lastPushedAt))
+        && (!('safetyScanPassedAt' in ghData) || isValidDateString(ghData.safetyScanPassedAt));
+    }
+
+    function isValidLabReproMetadata(repro) {
+      return repro is map
+        && repro.keys().hasAll(['hardware', 'runtime', 'pythonVersion', 'packages', 'datasetSource', 'databaseSource', 'randomSeed'])
+        && repro.keys().hasOnly(['hardware', 'runtime', 'pythonVersion', 'packages', 'datasetSource', 'databaseSource', 'randomSeed'])
+        && repro.hardware is string && repro.hardware.size() <= 200
+        && repro.runtime is string && repro.runtime.size() <= 200
+        && repro.pythonVersion is string && repro.pythonVersion.size() <= 32
+        && repro.packages is list && repro.packages.size() <= 40
+        && (repro.packages.size() == 0 || (repro.packages[0] is string && repro.packages[0].size() <= 80))
+        && repro.datasetSource is string && repro.datasetSource.size() <= 300
+        && repro.databaseSource is string && repro.databaseSource.size() <= 300
+        && repro.randomSeed is string && repro.randomSeed.size() <= 32;
+    }
+
+    function isValidLabObservations(obs) {
+      return obs is map
+        && obs.keys().hasAll(['whatWorked', 'whatBroke', 'tradeoffsAndVerdict', 'businessTakeaway'])
+        && obs.keys().hasOnly(['whatWorked', 'whatBroke', 'tradeoffsAndVerdict', 'businessTakeaway'])
+        && obs.whatWorked is string && obs.whatWorked.size() <= 8000
+        && obs.whatBroke is string && obs.whatBroke.size() <= 8000
+        && obs.tradeoffsAndVerdict is string && obs.tradeoffsAndVerdict.size() <= 8000
+        && obs.businessTakeaway is string && obs.businessTakeaway.size() <= 8000;
+    }
+
+    function isValidLabDraftState(draft) {
+      return draft is map
+        && draft.keys().hasAll(['title', 'slug', 'excerpt', 'summary', 'tags', 'body'])
+        && draft.keys().hasOnly(['title', 'slug', 'excerpt', 'summary', 'tags', 'body', 'publishedPostId'])
+        && draft.title is string && draft.title.size() <= 200
+        && draft.slug is string && draft.slug.size() <= 160
+        && draft.excerpt is string && draft.excerpt.size() <= 240
+        && draft.summary is string && draft.summary.size() <= 600
+        && draft.tags is list && draft.tags.size() <= 10
+        && (draft.tags.size() == 0 || (draft.tags[0] is string && draft.tags[0].size() <= 40))
+        && draft.body is string && draft.body.size() <= 250000
+        && (!('publishedPostId' in draft) || (draft.publishedPostId is string && draft.publishedPostId.size() <= 160));
+    }
+
+    function isValidLabActionsRun(runData) {
+      return runData is map
+        && runData.keys().hasAll(['owner', 'repo', 'branch', 'workflowFile', 'status'])
+        && runData.keys().hasOnly([
+          'owner', 'repo', 'branch', 'workflowFile', 'status',
+          'runId', 'runUrl', 'conclusion', 'triggeredAt', 'completedAt', 'metricsPulledAt', 'lastError'
+        ])
+        && runData.owner is string && runData.owner.size() >= 1 && runData.owner.size() <= 100
+        && runData.repo is string && runData.repo.size() >= 1 && runData.repo.size() <= 120
+        && runData.branch is string && runData.branch.size() >= 1 && runData.branch.size() <= 80
+        && runData.workflowFile is string && runData.workflowFile.size() >= 1 && runData.workflowFile.size() <= 120
+        && runData.status in ['idle', 'pushing', 'queued', 'in_progress', 'completed', 'failed']
+        && (!('runId' in runData) || (runData.runId is number && runData.runId >= 0))
+        && (!('runUrl' in runData) || (runData.runUrl is string && runData.runUrl.size() <= 300 && runData.runUrl.matches('^https://github\\.com/.*')))
+        && (!('conclusion' in runData) || (runData.conclusion is string && runData.conclusion.size() <= 40))
+        && (!('triggeredAt' in runData) || isValidDateString(runData.triggeredAt))
+        && (!('completedAt' in runData) || isValidDateString(runData.completedAt))
+        && (!('metricsPulledAt' in runData) || isValidDateString(runData.metricsPulledAt))
+        && (!('lastError' in runData) || (runData.lastError is string && runData.lastError.size() <= 300));
+    }
+
+    function isValidLabChatMessage(msg) {
+      return msg is map
+        && msg.keys().hasAll(['id', 'role', 'mode', 'text', 'createdAt'])
+        && msg.keys().hasOnly([
+          'id', 'role', 'mode', 'text', 'createdAt', 'modelUsed',
+          'webSearchMode', 'groundedUsed', 'citations', 'removedCitationUrls',
+          'suggestedCells', 'suggestions', 'draftPatch'
+        ])
+        && msg.id is string && msg.id.size() >= 1 && msg.id.size() <= 120
+        && msg.role in ['user', 'assistant']
+        && msg.mode in ['brainstorm', 'code', 'coedit']
+        && msg.text is string && msg.text.size() >= 1 && msg.text.size() <= 30000
+        && isValidDateString(msg.createdAt)
+        && (!('modelUsed' in msg) || (msg.modelUsed is string && msg.modelUsed.size() <= 80))
+        && (!('webSearchMode' in msg) || msg.webSearchMode in ['off', 'docs_research', 'free', 'google'])
+        && (!('groundedUsed' in msg) || msg.groundedUsed is bool)
+        && (!('citations' in msg) || (msg.citations is list && msg.citations.size() <= 10))
+        && (!('removedCitationUrls' in msg) || (msg.removedCitationUrls is list && msg.removedCitationUrls.size() <= 12))
+        && (!('suggestedCells' in msg) || (msg.suggestedCells is list && msg.suggestedCells.size() <= 4))
+        && (!('suggestions' in msg) || (msg.suggestions is list && msg.suggestions.size() <= 6))
+        && (!('draftPatch' in msg) || msg.draftPatch is map);
+    }
+
+    function isValidAutopilotProblem(data) {
+      return data.keys().hasAll([
+          'title', 'anonymizedSummary', 'stackTags', 'genericDirection',
+          'sources', 'rubric', 'status', 'discoveredAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'anonymizedSummary', 'stackTags', 'genericDirection',
+          'sources', 'priorArtLinks', 'signalKind', 'executionTier', 'executionReason',
+          'suggestedLibraries', 'rank', 'percentile', 'rubric', 'status', 'discoveredAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.anonymizedSummary is string && data.anonymizedSummary.size() <= 1200
+        && data.stackTags is list && data.stackTags.size() <= 6
+        && (data.stackTags.size() == 0 || (data.stackTags[0] is string && data.stackTags[0].size() <= 40))
+        && data.genericDirection is string && data.genericDirection.size() <= 600
+        && data.sources is list && data.sources.size() <= 8
+        && (!('priorArtLinks' in data) || (data.priorArtLinks is list && data.priorArtLinks.size() <= 6))
+        && (!('signalKind' in data) || data.signalKind in ['practitioner_need', 'research_signal'])
+        && (!('executionTier' in data) || data.executionTier in ['github_actions_cpu', 'colab_heavy', 'browser_quick'])
+        && (!('executionReason' in data) || (data.executionReason is string && data.executionReason.size() <= 300))
+        && (!('suggestedLibraries' in data) || (data.suggestedLibraries is list && data.suggestedLibraries.size() <= 12))
+        && (!('rank' in data) || (data.rank is number && data.rank >= 1 && data.rank <= 1000))
+        && (!('percentile' in data) || (data.percentile is number && data.percentile >= 0 && data.percentile <= 100))
+        && data.rubric is map
+        && data.status in ['new', 'saved', 'investigating', 'archived']
+        && isValidDateString(data.discoveredAt)
+        && isValidDateString(data.updatedAt);
+    }
+
+    function isValidAutopilotLab(data) {
+      return data.keys().hasAll([
+          'title', 'field', 'status', 'businessProblem', 'signalIds', 'signals',
+          'referenceUrls', 'cells', 'observations', 'chatHistory', 'draft', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'field', 'status', 'currentStep', 'businessProblem', 'successMetric',
+          'currentPlan', 'executionTier', 'executionTierOverride', 'executionReason',
+          'suggestedLibraries', 'excludedSourceUrls', 'includeFileUploadHelper',
+          'preferredModelTier', 'chatMessageCount',
+          'problemRef', 'signalIds', 'signals', 'referenceUrls', 'dossier', 'cells', 'runHistory',
+          'pinnedMetrics', 'pinnedTakeaways', 'reproMetadata', 'colabSync', 'githubSync', 'actionsRun',
+          'observations', 'chatHistory', 'draft', 'createdAt', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.field is string && data.field.size() >= 1 && data.field.size() <= 120
+        && data.status in ['researching', 'experimenting', 'drafting', 'exported']
+        && (!('currentStep' in data) || (data.currentStep is number && data.currentStep >= 1 && data.currentStep <= 5))
+        && data.businessProblem is string && data.businessProblem.size() <= 4000
+        && (!('successMetric' in data) || (data.successMetric is string && data.successMetric.size() <= 600))
+        && (!('currentPlan' in data) || (data.currentPlan is string && data.currentPlan.size() <= 3000))
+        && (!('executionTier' in data) || data.executionTier in ['github_actions_cpu', 'colab_heavy', 'browser_quick'])
+        && (!('executionTierOverride' in data) || data.executionTierOverride in ['auto', 'github_actions_cpu', 'colab_heavy', 'browser_quick'])
+        && (!('executionReason' in data) || (data.executionReason is string && data.executionReason.size() <= 300))
+        && (!('suggestedLibraries' in data) || (data.suggestedLibraries is list && data.suggestedLibraries.size() <= 12))
+        && (!('excludedSourceUrls' in data) || (data.excludedSourceUrls is list && data.excludedSourceUrls.size() <= 30))
+        && (!('includeFileUploadHelper' in data) || data.includeFileUploadHelper is bool)
+        && (!('preferredModelTier' in data) || data.preferredModelTier in ['auto', 'lite', 'hydrogen'])
+        && (!('chatMessageCount' in data) || (data.chatMessageCount is number && data.chatMessageCount >= 0 && data.chatMessageCount <= 200))
+        && (!('problemRef' in data) || data.problemRef is map)
+        && data.signalIds is list && data.signalIds.size() <= 10
+        && (data.signalIds.size() == 0 || data.signalIds[0] is string)
+        && data.signals is list && data.signals.size() <= 8
+        && data.referenceUrls is list && data.referenceUrls.size() <= 10
+        && (data.referenceUrls.size() == 0 || data.referenceUrls[0] is string)
+        && (!('dossier' in data) || data.dossier is map)
+        && data.cells is list && data.cells.size() <= 25
+        && (!('runHistory' in data) || (data.runHistory is list && data.runHistory.size() <= 15))
+        && (!('pinnedMetrics' in data) || (data.pinnedMetrics is list && data.pinnedMetrics.size() <= 24))
+        && (!('pinnedTakeaways' in data) || (data.pinnedTakeaways is list && data.pinnedTakeaways.size() <= 12))
+        && (!('reproMetadata' in data) || isValidLabReproMetadata(data.reproMetadata))
+        && (!('colabSync' in data) || isValidLabColabSync(data.colabSync))
+        && (!('githubSync' in data) || isValidLabGitHubSync(data.githubSync))
+        && (!('actionsRun' in data) || isValidLabActionsRun(data.actionsRun))
+        && isValidLabObservations(data.observations)
+        && data.chatHistory is list && data.chatHistory.size() <= 40
+        && isValidLabDraftState(data.draft)
+        && isValidDateString(data.createdAt)
+        && isValidDateString(data.updatedAt);
+    }
+
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (isAdmin() || (resource != null && existing().status == 'published'));
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isAdmin() && isValidId(postId) && isValidPost(incoming());
+      allow update: if isAdmin() && isValidId(postId) && isValidPost(incoming());
+      allow delete: if isAdmin() && isValidId(postId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(postId) && isValidChunkId(chunkId) && (isAdmin() || (resource != null && existing().status == 'published'));
+        allow list: if existing().status == 'published' || isAdmin();
+        allow create: if isAdmin()
+          && isValidId(postId)
+          && isValidChunkId(chunkId)
+          && (exists(/databases/$(database)/documents/posts/$(postId)) || existsAfter(/databases/$(database)/documents/posts/$(postId)))
+          && isValidBodyChunk(incoming());
+        allow update: if isAdmin()
+          && isValidId(postId)
+          && isValidChunkId(chunkId)
+          && isValidBodyChunk(incoming());
+        allow delete: if isAdmin() && isValidId(postId) && isValidChunkId(chunkId);
+      }
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (isAdmin() || (resource != null && existing().status == 'published'));
+      allow list: if existing().status == 'published' || isAdmin();
+      allow create: if isAdmin() && isValidId(projectId) && isValidProject(incoming());
+      allow update: if isAdmin() && isValidId(projectId) && isValidProject(incoming());
+      allow delete: if isAdmin() && isValidId(projectId);
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(projectId) && isValidChunkId(chunkId) && (isAdmin() || (resource != null && existing().status == 'published'));
+        allow list: if existing().status == 'published' || isAdmin();
+        allow create: if isAdmin()
+          && isValidId(projectId)
+          && isValidChunkId(chunkId)
+          && (exists(/databases/$(database)/documents/projects/$(projectId)) || existsAfter(/databases/$(database)/documents/projects/$(projectId)))
+          && isValidBodyChunk(incoming());
+        allow update: if isAdmin()
+          && isValidId(projectId)
+          && isValidChunkId(chunkId)
+          && isValidBodyChunk(incoming());
+        allow delete: if isAdmin() && isValidId(projectId) && isValidChunkId(chunkId);
+      }
+    }
+
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(mediaId) && isValidMedia(incoming());
+      allow update: if isAdmin() && isValidId(mediaId) && isValidMedia(incoming());
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    // Resume PDF stored in Firestore: strictly read-only for public visitors
+    match /resume/{docId} {
+      allow get: if isValidId(docId) && docId == 'main';
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId) && docId == 'main' && isValidResume(incoming());
+      allow update: if isAdmin() && isValidId(docId) && docId == 'main' && isValidResume(incoming());
+      allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /siteContent/{docId} {
+      allow get: if isValidId(docId) && docId == 'main';
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId) && docId == 'main' && isValidSiteContent(incoming());
+      allow update: if isAdmin() && isValidId(docId) && docId == 'main' && isValidSiteContent(incoming());
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL']);
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /views/{viewId} {
+      allow read: if isAdmin();
+      allow create: if isValidId(viewId)
+        && isValidView(incoming())
+        && incoming().count == 1;
+      allow update: if isValidId(viewId)
+        && isValidView(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['count', 'updatedAt'])
+        && incoming().count == existing().count + 1;
+      allow delete: if isAdmin() && isValidId(viewId);
+    }
+
+    match /stats/{day} {
+      allow read: if isAdmin();
+      allow create: if isValidDayId(day)
+        && isValidStat(incoming())
+        && (!('reads' in incoming()) || incoming().reads <= 1000)
+        && (!('writes' in incoming()) || incoming().writes <= 1000)
+        && (!('deletes' in incoming()) || incoming().deletes <= 1000)
+        && (!('bytesRead' in incoming()) || incoming().bytesRead <= 5000000)
+        && (!('pageViews' in incoming()) || incoming().pageViews <= 1000)
+        && (!('visitors' in incoming()) || incoming().visitors <= 1000);
+      allow update: if isValidDayId(day)
+        && isValidStat(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['reads', 'writes', 'deletes', 'bytesRead', 'pageViews', 'visitors', 'updatedAt'])
+        && (!('reads' in incoming()) || (incoming().reads - existing().get('reads', 0) >= 0 && incoming().reads - existing().get('reads', 0) <= 1000))
+        && (!('writes' in incoming()) || (incoming().writes - existing().get('writes', 0) >= 0 && incoming().writes - existing().get('writes', 0) <= 1000))
+        && (!('deletes' in incoming()) || (incoming().deletes - existing().get('deletes', 0) >= 0 && incoming().deletes - existing().get('deletes', 0) <= 1000))
+        && (!('bytesRead' in incoming()) || (incoming().bytesRead - existing().get('bytesRead', 0) >= 0 && incoming().bytesRead - existing().get('bytesRead', 0) <= 5000000))
+        && (!('pageViews' in incoming()) || (incoming().pageViews - existing().get('pageViews', 0) >= 0 && incoming().pageViews - existing().get('pageViews', 0) <= 1000))
+        && (!('visitors' in incoming()) || (incoming().visitors - existing().get('visitors', 0) >= 0 && incoming().visitors - existing().get('visitors', 0) <= 1000));
+      allow delete: if isAdmin() && isValidDayId(day);
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && isValidId(commentId)
+        && isValidComment(incoming());
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(commentId)
+        && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    match /likes/{likeId} {
+      allow get: if likeId is string && likeId.size() >= 1 && likeId.size() <= 240 && likeId.matches('^[a-zA-Z0-9_\\-]+$');
+      allow list: if true;
+      allow create: if isVerifiedUser()
+        && likeId is string && likeId.size() >= 1 && likeId.size() <= 240 && likeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidLike(incoming(), likeId);
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && likeId is string && likeId.size() >= 1 && likeId.size() <= 240 && likeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidMessage(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    match /autopilotConfig/{docId} {
+      allow get: if isAdmin() && isValidId(docId) && docId == 'main';
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId) && docId == 'main' && isValidAutopilotConfig(incoming());
+      allow update: if isAdmin() && isValidId(docId) && docId == 'main' && isValidAutopilotConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /autopilotQueue/{draftId} {
+      allow get: if isAdmin() && isValidId(draftId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(draftId) && isValidAutopilotDraft(incoming());
+      allow update: if isAdmin() && isValidId(draftId) && isValidAutopilotDraft(incoming());
+      allow delete: if isAdmin() && isValidId(draftId);
+    }
+
+    match /autopilotRuns/{runId} {
+      allow get: if isAdmin() && isValidId(runId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(runId) && isValidAutopilotRun(incoming());
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(runId);
+    }
+
+    match /autopilotProblems/{problemId} {
+      allow get: if isAdmin() && isValidId(problemId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(problemId) && isValidAutopilotProblem(incoming());
+      allow update: if isAdmin() && isValidId(problemId) && isValidAutopilotProblem(incoming());
+      allow delete: if isAdmin() && isValidId(problemId);
+    }
+
+    match /autopilotLabs/{labId} {
+      allow get: if isAdmin() && isValidId(labId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(labId) && isValidAutopilotLab(incoming());
+      allow update: if isAdmin() && isValidId(labId) && isValidAutopilotLab(incoming());
+      allow delete: if isAdmin() && isValidId(labId);
+
+      match /chatMessages/{messageId} {
+        allow get: if isAdmin() && isValidId(labId) && isValidId(messageId);
+        allow list: if isAdmin() && isValidId(labId);
+        allow create: if isAdmin()
+          && isValidId(labId)
+          && isValidId(messageId)
+          && (exists(/databases/$(database)/documents/autopilotLabs/$(labId)) || existsAfter(/databases/$(database)/documents/autopilotLabs/$(labId)))
+          && isValidLabChatMessage(incoming());
+        allow update: if isAdmin()
+          && isValidId(labId)
+          && isValidId(messageId)
+          && isValidLabChatMessage(incoming());
+        allow delete: if isAdmin() && isValidId(labId) && isValidId(messageId);
+      }
+    }
+
+    function isValidBillingGuardConfig(data) {
+      return data.keys().hasAll([
+          'zeroBillMode', 'emergencyAiKillSwitch', 'allowSearchGrounding', 'allowBackgroundAutopilot',
+          'dailyGeminiCallCap', 'dailyGeminiTokenCap', 'monthlyGeminiTokenCap', 'monthlyBudgetCapUsd',
+          'firestoreReadAlertPct', 'firestoreWriteAlertPct', 'completedChecklistIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'zeroBillMode', 'emergencyAiKillSwitch', 'allowSearchGrounding', 'allowBackgroundAutopilot',
+          'dailyGeminiCallCap', 'flashLiteDailyCallCap', 'hydrogenDailyCallCap', 'rpmLimit',
+          'dailyGeminiTokenCap', 'monthlyGeminiTokenCap', 'monthlyBudgetCapUsd',
+          'firestoreReadAlertPct', 'firestoreWriteAlertPct', 'completedChecklistIds', 'updatedAt'
+        ])
+        && data.zeroBillMode is bool
+        && data.emergencyAiKillSwitch is bool
+        && data.allowSearchGrounding is bool
+        && data.allowBackgroundAutopilot is bool
+        && data.dailyGeminiCallCap is number && data.dailyGeminiCallCap >= 0 && data.dailyGeminiCallCap <= 500
+        && (!('flashLiteDailyCallCap' in data) || (data.flashLiteDailyCallCap is number && data.flashLiteDailyCallCap >= 0 && data.flashLiteDailyCallCap <= 1000))
+        && (!('hydrogenDailyCallCap' in data) || (data.hydrogenDailyCallCap is number && data.hydrogenDailyCallCap >= 0 && data.hydrogenDailyCallCap <= 100))
+        && (!('rpmLimit' in data) || (data.rpmLimit is number && data.rpmLimit >= 1 && data.rpmLimit <= 60))
+        && data.dailyGeminiTokenCap is number && data.dailyGeminiTokenCap >= 0 && data.dailyGeminiTokenCap <= 5000000
+        && data.monthlyGeminiTokenCap is number && data.monthlyGeminiTokenCap >= 0 && data.monthlyGeminiTokenCap <= 50000000
+        && data.monthlyBudgetCapUsd is number && data.monthlyBudgetCapUsd >= 0 && data.monthlyBudgetCapUsd <= 1000
+        && data.firestoreReadAlertPct is number && data.firestoreReadAlertPct >= 10 && data.firestoreReadAlertPct <= 100
+        && data.firestoreWriteAlertPct is number && data.firestoreWriteAlertPct >= 10 && data.firestoreWriteAlertPct <= 100
+        && data.completedChecklistIds is list && data.completedChecklistIds.size() <= 20
+        && (data.completedChecklistIds.size() == 0 || (data.completedChecklistIds[0] is string && data.completedChecklistIds[0].size() >= 1 && data.completedChecklistIds[0].size() <= 64))
+        && isValidDateString(data.updatedAt);
+    }
+
+    function isValidBillingDaily(data) {
+      return data.keys().hasAll([
+          'geminiCalls', 'geminiBlockedCalls', 'geminiInputTokens', 'geminiOutputTokens',
+          'geminiThinkingTokens', 'geminiGroundedCalls', 'estimatedPaidCostMicros',
+          'serverRequests', 'cacheHitsSaved', 'bytesSavedByCache', 'rateLimitedRequests', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'geminiCalls', 'geminiBlockedCalls', 'geminiInputTokens', 'geminiOutputTokens',
+          'geminiThinkingTokens', 'geminiGroundedCalls', 'estimatedPaidCostMicros',
+          'serverRequests', 'cacheHitsSaved', 'bytesSavedByCache', 'rateLimitedRequests', 'updatedAt'
+        ])
+        && data.geminiCalls is number && data.geminiCalls >= 0 && data.geminiCalls <= 100000
+        && data.geminiBlockedCalls is number && data.geminiBlockedCalls >= 0 && data.geminiBlockedCalls <= 100000
+        && data.geminiInputTokens is number && data.geminiInputTokens >= 0 && data.geminiInputTokens <= 500000000
+        && data.geminiOutputTokens is number && data.geminiOutputTokens >= 0 && data.geminiOutputTokens <= 500000000
+        && data.geminiThinkingTokens is number && data.geminiThinkingTokens >= 0 && data.geminiThinkingTokens <= 500000000
+        && data.geminiGroundedCalls is number && data.geminiGroundedCalls >= 0 && data.geminiGroundedCalls <= 100000
+        && data.estimatedPaidCostMicros is number && data.estimatedPaidCostMicros >= 0 && data.estimatedPaidCostMicros <= 1000000000000
+        && data.serverRequests is number && data.serverRequests >= 0 && data.serverRequests <= 100000000
+        && data.cacheHitsSaved is number && data.cacheHitsSaved >= 0 && data.cacheHitsSaved <= 100000000
+        && data.bytesSavedByCache is number && data.bytesSavedByCache >= 0 && data.bytesSavedByCache <= 1000000000000
+        && data.rateLimitedRequests is number && data.rateLimitedRequests >= 0 && data.rateLimitedRequests <= 100000000
+        && isValidDateString(data.updatedAt);
+    }
+
+    match /billingConfig/{docId} {
+      allow get: if isAdmin() && isValidId(docId) && docId == 'main';
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(docId) && docId == 'main' && isValidBillingGuardConfig(incoming());
+      allow update: if isAdmin() && isValidId(docId) && docId == 'main' && isValidBillingGuardConfig(incoming());
+      allow delete: if false;
+    }
+
+    match /billingDaily/{day} {
+      allow get: if isAdmin() && isValidDayId(day);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidDayId(day) && isValidBillingDaily(incoming());
+      allow update: if isAdmin() && isValidDayId(day) && isValidBillingDaily(incoming());
+      allow delete: if isAdmin() && isValidDayId(day);
+    }
+  }
+}
