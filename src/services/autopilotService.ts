@@ -1536,49 +1536,6 @@ export async function generateWorkingNotebook(
   };
 }
 
-export async function generateWorkingNotebook(
-  session: import('../types.ts').LabSession,
-): Promise<{
-  successMetric: string;
-  currentPlan: string;
-  suggestedLibraries: string[];
-  commitSummary: string;
-  cells: Array<{
-    title: string;
-    language: 'python' | 'sql' | 'javascript';
-    runtimeTarget: import('../types.ts').LabRuntimeTier;
-    code: string;
-  }>;
-  modelUsed: string;
-  fallbackNotice?: string;
-}> {
-  const headers = await getAdminAuthHeaders();
-  const res = await fetch('/api/autopilot/lab-generate-notebook', {
-    method: 'POST',
-    headers,
-    credentials: 'include',
-    body: JSON.stringify({ session }),
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(data.error || `Notebook generation failed (${res.status})`);
-  }
-  return (await res.json()) as {
-    successMetric: string;
-    currentPlan: string;
-    suggestedLibraries: string[];
-    commitSummary: string;
-    cells: Array<{
-      title: string;
-      language: 'python' | 'sql' | 'javascript';
-      runtimeTarget: import('../types.ts').LabRuntimeTier;
-      code: string;
-    }>;
-    modelUsed: string;
-    fallbackNotice?: string;
-  };
-}
-
 export async function diagnoseLabError(params: {
   problem: string;
   successMetric?: string;
