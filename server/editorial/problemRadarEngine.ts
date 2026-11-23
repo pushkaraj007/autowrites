@@ -1790,7 +1790,7 @@ Return ONLY a fenced \`\`\`json block:
     verifiedSources.push({
       platform: 'gemini_search',
       site: 'web',
-      url: check.finalUrl || uri,
+      url: uri,
       title: anonymizeText(title).slice(0, 160),
       signalKind: 'practitioner_need',
       createdAt: nowIso,

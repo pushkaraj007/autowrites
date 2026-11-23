@@ -414,7 +414,7 @@
         "genericDirection": { "type": "string", "maxLength": 600 },
         "sources": { "type": "array", "description": "Up to 8 verified public HTTPS source links (no copied bodies or usernames)" },
         "priorArtLinks": { "type": "array", "description": "Up to 6 official prior art links (GitHub repos & SO accepted answers)" },
-        "signalKind": { "type": "string", "enum": ["practitioner_need", "research_signal"] },
+        "signalKind": { "type": "string", "enum": ["practitioner_problem", "practitioner_need", "research_signal"] },
         "executionTier": { "type": "string", "enum": ["github_actions_cpu", "colab_heavy", "browser_quick"] },
         "executionReason": { "type": "string", "maxLength": 300 },
         "suggestedLibraries": { "type": "array", "description": "Up to 12 suggested Python libraries" },

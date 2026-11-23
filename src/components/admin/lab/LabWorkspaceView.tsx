@@ -57,6 +57,7 @@ import { runJsLabCell, runPythonLabCell, runSqlLabCell } from '../../../services
 import type {
   GitHubAuthStatus,
   GitHubRepoSummary,
+  LabActionsRunState,
   LabCell,
   LabChatMode,
   LabDraftPatch,
@@ -194,6 +195,7 @@ export default function LabWorkspaceView({
 }: LabWorkspaceViewProps) {
 
   const defaultCommitMsg = useMemo(() => buildConventionalCommitMessage(session), [session]);
+  const cleanLabRepoName = useMemo(() => buildCleanRepoName(session.title), [session.title]);
 
   const effectiveTierInfo = useMemo(() => resolveEffectiveExecutionTier(session), [session]);
   const effectiveTier = effectiveTierInfo.tier;

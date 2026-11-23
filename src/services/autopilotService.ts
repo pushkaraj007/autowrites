@@ -1849,7 +1849,7 @@ export async function saveCareerProfile(
   };
   try {
     await setDoc(doc(db, 'careerProfile', 'main'), cleanProfile, { merge: true });
-    trackFirestoreWrite(1, 800);
+    trackFirestoreWrite(1);
   } catch (err) {
     // If client write is blocked, seamlessly persist through backend proxy endpoint
     try {
