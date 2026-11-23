@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Code2,
   Copy,
   Cpu,
   Download,
@@ -1940,8 +1941,17 @@ export default function LabWorkspaceView({
                 )}
               </div>
 
-              {session.problemRef?.resumeBullet && (
-                <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onChangeStep('run')}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--accent-text)] transition-colors shadow-xs"
+                  title="Jump to Step 3 (Code & Run)"
+                >
+                  <Code2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Notebook ({session.cells.length} cells) →</span>
+                </button>
+                {session.problemRef?.resumeBullet && (
                   <button
                     type="button"
                     onClick={() => handleCopyResumeBullet(session.problemRef!.resumeBullet!)}
@@ -1982,6 +1992,22 @@ export default function LabWorkspaceView({
             onSendMessage={onSendChat}
             onAddSuggestedCell={(cell) => {
               onAddSuggestedCell(cell);
+              onChangeStep('run');
+            }}
+            onReplaceAllCells={(cells) => {
+              onChangeSession((prev) => ({
+                ...prev,
+                status: prev.status === 'researching' ? 'experimenting' : prev.status,
+                cells: cells.map((c, i) => ({
+                  id: `cell_${Date.now().toString(36)}_${i}`,
+                  title: c.title,
+                  language: c.language,
+                  runtimeTarget: c.runtimeTarget,
+                  code: c.code,
+                  pinnedAsEvidence: i === 0 || i === cells.length - 1,
+                })),
+              }));
+              onNotify(`Loaded ${cells.length} cells from chat into Step 3.`, 'success');
               onChangeStep('run');
             }}
             onApplyDraftPatch={(messageId, patch) => {
@@ -2054,8 +2080,17 @@ export default function LabWorkspaceView({
                 )}
               </div>
 
-              {session.problemRef?.resumeBullet && (
-                <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onChangeStep('chat')}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-[4px] bg-[var(--bg)] border border-[var(--border)] hover:border-[var(--accent)] font-mono text-[11px] text-[var(--muted)] hover:text-[var(--fg)] transition-colors shadow-xs"
+                  title="Return to Step 2 (Chat & Scoping) to brainstorm or refine"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>← Chat &amp; Scoping</span>
+                </button>
+                {session.problemRef?.resumeBullet && (
                   <button
                     type="button"
                     onClick={() => handleCopyResumeBullet(session.problemRef!.resumeBullet!)}

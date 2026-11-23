@@ -55,6 +55,12 @@ interface LabChatbotPanelProps {
     runtimeTarget: LabRuntimeTier;
     code: string;
   }) => void;
+  onReplaceAllCells?: (cells: Array<{
+    title: string;
+    language: 'python' | 'sql' | 'javascript';
+    runtimeTarget: LabRuntimeTier;
+    code: string;
+  }>) => void;
   onApplyDraftPatch: (messageId: string, patch: LabDraftPatch) => void;
   onRemoveSourceUrl: (url: string) => void;
   onRemoveCitation: (messageId: string, url: string) => void;
@@ -121,6 +127,7 @@ export default function LabChatbotPanel({
   onConsumePromptSeed,
   onSendMessage,
   onAddSuggestedCell,
+  onReplaceAllCells,
   onApplyDraftPatch,
   onRemoveSourceUrl,
   onRemoveCitation,
@@ -232,12 +239,14 @@ export default function LabChatbotPanel({
         : 'standard Python packages';
     onModeChange('code');
     await onSendMessage(
-      `Generate the complete, runnable Python experiment benchmark for Step 3 using ${libs}.
+      `Write the complete, runnable Python experiment benchmark for Step 3 using ${libs}.
+Based on our scoping discussion, if 2 approaches were proposed (e.g. Approach 1 vs Approach 2), write separate runnable code cells for BOTH approaches so we can directly benchmark and compare them against the baseline!
 Include:
-1. Realistic synthetic fixtures reflecting actual production edge cases (zero hardcoded fake pass counts).
-2. Naive baseline function vs candidate robust mitigation.
-3. Precise latency profiling (time.perf_counter) and accuracy metrics.
-4. Output structured [LAB_RESULT_JSON] metrics with cases_tested, baseline_accuracy, candidate_accuracy, latency_baseline_ms, latency_candidate_ms.`,
+1. Realistic synthetic fixtures and ground truth covering edge cases.
+2. Naive baseline demonstrating failure mode / bias drift.
+3. Approach 1 implementation with clean modular code.
+4. Approach 2 implementation with clean modular code.
+5. Head-to-head comparison measuring our target metric (${session.problemRef?.interviewDefense?.benchmarkMetric || session.successMetric || 'accuracy/recall'}) and outputting [LAB_RESULT_JSON].`,
       'code',
     );
   };
@@ -540,12 +549,25 @@ Include:
                     )}
                   </div>
 
-                  {/* Runnable Code Blocks -> 1-Click Add to Step 3 Experiment Cells */}
+                  {/* Runnable Code Blocks -> 1-Click Add or Replace in Step 3 Experiment Cells */}
                   {detectedBlocks.length > 0 && msg.role === 'assistant' && (
                     <div className="border-t border-[var(--border)] pt-3 space-y-2.5">
-                      <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--muted)] font-semibold flex items-center gap-1.5">
-                        <Terminal className="w-3.5 h-3.5 text-[var(--accent-text)]" />
-                        <span>Runnable Code Cells ({detectedBlocks.length})</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--muted)] font-semibold flex items-center gap-1.5">
+                          <Terminal className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                          <span>Runnable Code Cells ({detectedBlocks.length})</span>
+                        </div>
+                        {onReplaceAllCells && (
+                          <button
+                            type="button"
+                            onClick={() => onReplaceAllCells(detectedBlocks)}
+                            className="cursor-pointer min-h-[30px] px-2.5 py-1 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 rounded-[5px] font-sans text-[11.5px] font-semibold inline-flex items-center gap-1 shadow-xs"
+                            title="Replace existing Step 3 cells with these freshly brainstormed code cells"
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Load &amp; Replace Step 3 Notebook ({detectedBlocks.length} cells) →</span>
+                          </button>
+                        )}
                       </div>
                       {detectedBlocks.map((cell, idx) => {
                         const cellKey = `${msg.id}_cell_${idx}`;

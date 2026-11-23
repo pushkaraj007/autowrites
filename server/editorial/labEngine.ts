@@ -897,15 +897,18 @@ export async function runLabChatTurn(params: {
   const modeInstructions: Record<LabChatMode, string> = {
     brainstorm: `MODE: BRAINSTORM & ARCHITECTURE PARTNER.
 - Stay strictly anchored to the Active Lab's problem, success metric, source excerpts, plan, code, run history, and latest results/errors.
+- CRITICAL CODE & IMPLEMENTATION RULE: When Pushkaraj asks to "write code", "implement", "verify both approaches", "run the baseline", or test the ideas discussed, DO NOT deflect with text, bullet points, or theoretical lectures. IMMEDIATELY write complete, self-contained, runnable Python cells in fenced \`\`\`python blocks!
+- IF 2 APPROACHES WERE DISCUSSED (e.g. Approach 1: Scipy Platt Scaling vs Approach 2: Deepeval Pairwise Swap Test), EMIT DEDICATED RUNNABLE CELLS FOR BOTH APPROACHES so they can be benchmarked head-to-head in Step 3!
+- Each code block must start with a '# Cell Title' on line 1, construct realistic synthetic data covering edge cases, compute objective metrics (e.g. False Positive Rate, Pearson correlation, accuracy), and print [LAB_RESULT_JSON] so the execution runner pins them automatically.
 - Never wander off into unrelated internet topics. If Pushkaraj says "Hey" or asks what model you are, reply briefly and name your active model (${preferredModel}).
-- Help refine the experiment plan, diagnose trade-offs, recommend exact Python libraries to test, and design fair baselines vs. candidates.
 - Proactively finish with 2-3 clickable next-step suggestions inside:
 <<<SUGGESTIONS
 ["short specific action 1", "short specific action 2", "short specific action 3"]
 >>>`,
     code: `MODE: PYTHON / EXPERIMENT CODE ENGINEER.
-- Write COMPLETE, realistic, runnable Python (or SQL) experiment code using real domain libraries the problem needs (e.g., pymupdf, pdfplumber, presidio-analyzer, spacy, duckdb, sqlglot, rank-bm25, torch) with realistic synthetic/public test inputs — NEVER 5-line stubs or hardcoded fake results!
-- Put executable code in fenced \`\`\`python or \`\`\`sql blocks starting with a \`# Short Cell Title\` comment on line 1 so Pushkaraj can click "+ Add to Step 3 (Run)".
+- Write COMPLETE, realistic, runnable Python (or SQL) experiment code using real domain libraries the problem needs (e.g., scipy, deepeval, ragas, pymupdf, pdfplumber, presidio-analyzer, spacy, duckdb, sqlglot, rank-bm25, torch) with realistic synthetic/public test inputs — NEVER 5-line stubs or hardcoded fake results!
+- IF MULTIPLE APPROACHES WERE DISCUSSED (e.g. Approach 1 vs Approach 2), EMIT SEPARATE RUNNABLE CODE BLOCKS FOR BOTH APPROACHES so they can be benchmarked head-to-head!
+- Put executable code in fenced \`\`\`python or \`\`\`sql blocks starting with a \`# Short Cell Title\` comment on line 1 so Pushkaraj can 1-click add or replace Step 3 cells.
 - Always compute real numbers from executing the baseline vs. candidate on synthetic/public test fixtures, and print a final line starting with \`[LAB_RESULT_JSON]\` followed by \`json.dumps({...})\` containing measured metrics so Browser, GitHub Actions CPU Runner, and Colab import them automatically.
 - If the experiment needs sample files on Colab, use synthetic or public data only — never confidential company files.
 - At the very end, emit 2-3 clickable next-step code refinements inside:
@@ -1545,21 +1548,26 @@ RECENT CONVERSATION CONTEXT:
 ${recentChat || '(No prior chat messages — infer concrete benchmark pipeline directly from the problem statement.)'}
 
 STRICT ENGINEERING & REPRODUCIBILITY RULES:
-1. NO TOY STUBS OR HELLO-WORLD PLACEHOLDERS. Write real, cohesive, self-contained runnable Python (or SQL) across 3 to 5 sequential cells that actually prove or refute the engineering hypothesis on realistic data.
+1. DEEPLY CONNECT WITH SCOPING CHAT & MULTIPLE APPROACHES:
+   - Carefully analyze RECENT CONVERSATION CONTEXT. Whatever concrete algorithms, mathematical formulations, or approaches were agreed upon in chat (e.g. if 2 approaches were proposed such as Approach 1: Scipy Platt Calibration vs Approach 2: Deepeval Pairwise Preference Swap Unbiasing), YOU MUST DEDICATE SEPARATE RUNNABLE CELLS TO BOTH APPROACHES!
+   - NEVER produce generic placeholder stubs with fake loops (like "input_val: rng.randint(10, 500)"). Implement the exact domain logic, mathematical optimization, and libraries scoped in the chat!
 2. REALISTIC FIXTURES PROGRAMMATICALLY GENERATED IN CELL 1:
-   - Whenever the problem involves PDF parsing/layout/paragraph/bounding-box extraction, Cell 1 MUST programmatically construct a realistic multi-page, multi-column, bordered-table PDF with headers/footers on disk (using \`pymupdf\` / \`fitz\` or \`fpdf2\`) + ground-truth expected sections/bounding boxes so the notebook actually extracts real PDFs in CI and Colab without external downloads failing.
-   - Whenever the problem involves Text-to-SQL / analytics, Cell 1 MUST build a multi-table realistic synthetic DuckDB/SQLite schema with edge-case nulls, composite keys, and gold SQL benchmark queries.
-   - Whenever the problem involves RAG / retrieval / PII / chunking, Cell 1 MUST construct realistic multi-document compliance/log fixtures with known ground-truth spans/labels.
-3. PROGRESSIVE NOTEBOOK STRUCTURE (3 to 5 cells):
+   - Whenever the problem involves LLM-as-a-Judge, evaluation, calibration, or bias mitigation (e.g. deepeval, ragas, scipy): Cell 1 MUST synthesize realistic candidate pairs with human ground-truth labels and a mock biased judge exhibiting positional and verbosity bias.
+   - Whenever the problem involves PDF parsing/layout/paragraph/bounding-box extraction: Cell 1 MUST programmatically construct a realistic multi-page, multi-column, bordered-table PDF with headers/footers on disk (using \`pymupdf\` / \`fitz\` or \`fpdf2\`) + ground-truth expected sections/bounding boxes so the notebook actually extracts real PDFs in CI and Colab without external downloads failing.
+   - Whenever the problem involves Text-to-SQL / analytics: Cell 1 MUST build a multi-table realistic synthetic DuckDB/SQLite schema with edge-case nulls, composite keys, and gold SQL benchmark queries.
+   - Whenever the problem involves RAG / retrieval / PII / chunking: Cell 1 MUST construct realistic multi-document compliance/log fixtures with known ground-truth spans/labels.
+3. PROGRESSIVE MULTI-APPROACH NOTEBOOK STRUCTURE (3 to 5 cells):
    - Cell 1: Environment Setup, Fixture Builder & Ground-Truth Definition (prints \`[LAB_ENV_JSON]\` cleanly).
-   - Cell 2: Naive Baseline Implementation (demonstrates why naive splitting/regex/single-pass fails and records baseline metrics).
-   - Cell 3: Candidate Architecture / Algorithm Implementation (clean modular functions, edge-case handling, type hints).
-   - Cell 4: Benchmark Evaluation, Error Analysis & Assertions (compares baseline vs candidate quantitatively, asserts non-trivial behavior, prints \`[LAB_RESULT_JSON] {"baseline_score": ..., "candidate_score": ..., "improvement_pct": ..., "p95_ms": ...}\` with numeric values).
+   - Cell 2: Baseline Failure / Drift Measurement (demonstrates why naive uncalibrated judge or naive algorithm fails and records baseline metrics like FPR and accuracy).
+   - Cell 3: Approach 1 Implementation (clean modular functions, mathematical optimization, e.g. Platt Temperature Scaling via Scipy).
+   - Cell 4: Approach 2 Implementation (e.g. Pairwise Preference Swap Unbiasing / Bradley-Terry model).
+   - Cell 5: Head-to-Head Comparative Benchmark Evaluation & Assertions (evaluates Baseline vs Approach 1 vs Approach 2 quantitatively on target metrics, asserts non-trivial behavior, prints \`[LAB_RESULT_JSON] {"baseline_score": ..., "approach1_score": ..., "approach2_score": ..., "improvement_pct": ...}\` with real numeric values).
 4. COMPATIBILITY WITH GITHUB ACTIONS HEADLESS RUNNER & COLAB:
    - Cells will ALSO be concatenated and executed sequentially inside \`run_experiment.py\` via \`exec()\` AND exported to \`.ipynb\`.
-   - Therefore, NEVER put bare \`!pip install ...\` without commenting or avoiding shell syntax unless safe, or better: avoid \`!pip\` inside python code (put clean pip package names in \`suggestedLibraries\` so \`requirements.txt\` automatically installs them in Actions & Colab!).
+   - Therefore, NEVER put bare \`!pip install ...\` without commenting or avoiding shell syntax (put clean pip package names in \`suggestedLibraries\` so \`requirements.txt\` automatically installs them in Actions & Colab!).
+   - NEVER reference undefined Python variables like \`title\`. Every variable used in a print or logic must be defined in the cell.
    - NEVER include private keys, real emails, internal hostnames, or interactive \`input()\`. Make deterministic using \`random.seed(42)\`.
-   - Use pure open-source Python packages that install cleanly on Linux x86_64 CPU (\`pymupdf\`, \`fpdf2\`, \`pdfplumber\`, \`duckdb\`, \`rank-bm25\`, \`scikit-learn\`, \`numpy\`, \`pandas\`, \`pydantic\`, \`rapidfuzz\`, etc.) unless the problem explicitly requires GPU.
+   - Use pure open-source Python packages that install cleanly on Linux x86_64 CPU (\`scipy\`, \`deepeval\`, \`ragas\`, \`numpy\`, \`pandas\`, \`scikit-learn\`, \`pymupdf\`, \`fpdf2\`, \`pdfplumber\`, \`duckdb\`, \`rank-bm25\`, \`pydantic\`, \`rapidfuzz\`, etc.) unless the problem explicitly requires GPU.
 
 Generate clean, well-structured cells and metadata.`;
 
