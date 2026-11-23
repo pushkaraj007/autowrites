@@ -554,6 +554,7 @@ export default function LabWorkspaceView({
           folderPath: actionsBundle.folderPath,
           repoFolderUrl: res.repoFolderUrl,
           colabGithubUrl: res.colabGithubUrl,
+          lastCommitSha: res.lastCommitSha,
           lastPushedAt: res.triggeredAt,
           lastPushedHash: currentBundleHash,
           lastCommitMessage: commitMessage.trim() || defaultCommitMsg,
@@ -2241,11 +2242,8 @@ export default function LabWorkspaceView({
                             ) : !isGitHubSynced ? (
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await handlePushBundleToGitHub(true);
-                                  await handleRunGitHubActions(!selectedRepoObj);
-                                }}
-                                disabled={pushingGitHub || dispatchingActions || !safetyReport.passed || !selectedRepoObj}
+                                onClick={() => void handleRunGitHubActions(!selectedRepoObj)}
+                                disabled={dispatchingActions || !safetyReport.passed || !selectedRepoObj}
                                 className="cursor-pointer min-h-[42px] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 rounded-[6px] font-sans text-[13px] font-semibold inline-flex items-center gap-2 shadow-sm"
                               >
                                 {pushingGitHub || dispatchingActions ? (

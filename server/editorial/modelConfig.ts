@@ -257,12 +257,41 @@ export async function generateWithBackoffAndFallback(params: {
       }
 
       if (isNotFound && primary !== fallback) {
-        const response = await attemptCall(fallback, params.config);
-        return {
-          response,
-          modelUsed: fallback,
-          fallbackNotice: `${primary} unavailable — fell back to ${fallback}.`,
-        };
+        const fallbackConfig = params.config ? { ...params.config } : undefined;
+        if (fallbackConfig && 'tools' in fallbackConfig && 'thinkingConfig' in fallbackConfig) {
+          delete fallbackConfig.thinkingConfig;
+        }
+        try {
+          const response = await attemptCall(fallback, fallbackConfig);
+          return {
+            response,
+            modelUsed: fallback,
+            fallbackNotice: `${primary} unavailable — fell back to ${fallback}.`,
+          };
+        } catch (fallbackErr) {
+          const fbErrText = String(fallbackErr instanceof Error ? fallbackErr.message : fallbackErr).toLowerCase();
+          if (
+            fallbackConfig &&
+            (fbErrText.includes('tool') ||
+              fbErrText.includes('thinking') ||
+              fbErrText.includes('invalid argument') ||
+              fbErrText.includes('not supported'))
+          ) {
+            delete fallbackConfig.tools;
+            delete fallbackConfig.thinkingConfig;
+            try {
+              const retryRes = await attemptCall(fallback, fallbackConfig);
+              return {
+                response: retryRes,
+                modelUsed: fallback,
+                fallbackNotice: `${primary} unavailable — fell back to ${fallback} (un-grounded).`,
+              };
+            } catch {
+              // keep original fallbackErr
+            }
+          }
+          lastErr = fallbackErr;
+        }
       }
 
       if (is429 && attempt < maxRetries) {

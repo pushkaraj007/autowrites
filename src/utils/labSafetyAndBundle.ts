@@ -1262,17 +1262,11 @@ export function buildConventionalCommitMessage(session: LabSession): string {
  */
 export function computeLabBundleHash(
   session: LabSession,
-  bundleFiles?: ReproBundleFile[],
+  _bundleFiles?: ReproBundleFile[],
 ): string {
   const packages = inferPipPackagesFromCells(session.cells || [], [
-    ...(session.reproMetadata?.packages || []),
     ...(session.suggestedLibraries || []),
-  ]);
-  const stableFileContent = Array.isArray(bundleFiles)
-    ? bundleFiles
-        .filter((f) => f.path !== 'metrics.json' && f.path !== 'environment.json')
-        .map((f) => `${f.path}:${f.content}`)
-    : [];
+  ]).sort();
 
   const canonical = JSON.stringify({
     slug: slugifyLabName(session.draft?.slug || session.title),
@@ -1281,19 +1275,13 @@ export function computeLabBundleHash(
     successMetric: (session.successMetric || '').trim(),
     includeFileUploadHelper: Boolean(session.includeFileUploadHelper),
     packages,
-    repro: {
-      datasetSource: session.reproMetadata?.datasetSource || '',
-      databaseSource: session.reproMetadata?.databaseSource || '',
-      randomSeed: session.reproMetadata?.randomSeed || '',
-    },
     cells: (session.cells || []).map((c) => ({
       id: c.id,
-      title: c.title,
+      title: (c.title || '').trim(),
       language: c.language,
       runtimeTarget: c.runtimeTarget,
-      code: c.code,
+      code: (c.code || '').trim(),
     })),
-    ...(stableFileContent.length > 0 ? { files: stableFileContent } : {}),
   });
 
   // Two independent 32-bit FNV-1a-style passes -> 16-char deterministic hex fingerprint

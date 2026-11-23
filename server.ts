@@ -1256,6 +1256,8 @@ async function startServer() {
         typeof req.body?.customGoal === 'string' ? req.body.customGoal.trim().slice(0, 400) : '';
       const profile =
         req.body?.profile && typeof req.body.profile === 'object' ? req.body.profile : undefined;
+      
+      console.log(`[HTTP POST /api/autopilot/problems/career-advisor] Request from user="${(req as { authUser?: { email?: string } }).authUser?.email || 'unknown'}". Domains: [${domainFocus.join(', ')}]. Goal: "${customGoal || '(none)'}"`);
       const ai = createGeminiClient();
       const result = await generateCareerLevelUpProblems({
         ai,
@@ -1263,8 +1265,10 @@ async function startServer() {
         customGoal,
         profile,
       });
+      console.log(`[HTTP POST /api/autopilot/problems/career-advisor] Returned ${result.problems.length} problems (modelUsed=${result.modelUsed}, groundedSources=${result.verifiedSourceCount})`);
       return res.json(result);
     } catch (err) {
+      console.error('[HTTP POST /api/autopilot/problems/career-advisor] Failed with error:', err);
       const { status, message } = extractGeminiHttpError(err);
       return res.status(status).json({ error: message });
     }

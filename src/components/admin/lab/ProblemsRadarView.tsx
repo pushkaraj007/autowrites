@@ -677,12 +677,14 @@ export default function ProblemsRadarView({
           </button>
         </div>
 
-        {careerAdvisorMeta && (
-          <div className="font-mono text-[11.5px] text-[var(--muted)] flex items-center gap-1.5 self-center sm:self-auto">
-            <Globe className="w-3.5 h-3.5 text-emerald-500" />
-            <span>
-              Grounded via Google Search ({careerAdvisorMeta.verifiedSourceCount} verified sources)
+        {careerAdvisorMeta && radarMode === 'levelup' && (
+          <div className="font-mono text-[11.5px] text-[var(--muted)] flex flex-wrap items-center gap-2 self-center sm:self-auto">
+            <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+              <Globe className="w-3.5 h-3.5" />
+              <span>Grounded via Google Search ({careerAdvisorMeta.verifiedSourceCount} sources)</span>
             </span>
+            <span className="text-[var(--border)]">·</span>
+            <span>Model: {careerAdvisorMeta.modelUsed}</span>
           </div>
         )}
       </div>
@@ -991,6 +993,23 @@ export default function ProblemsRadarView({
                   )}
                 </button>
               </div>
+
+              {/* Live Search Status & Telemetry */}
+              {scanningCareerAdvisor && (
+                <div className="p-3 rounded-[6px] bg-[var(--accent-soft)] border border-[var(--accent)]/30 font-mono text-[12px] text-[var(--fg)] flex items-center gap-2.5 animate-pulse">
+                  <Loader2 className="w-4 h-4 animate-spin text-[var(--accent)] shrink-0" />
+                  <span>
+                    Searching Google for production AI bottlenecks in <strong>{selectedDomains.join(', ') || 'AI Systems Engineering'}</strong> and grounding with benchmark criteria…
+                  </span>
+                </div>
+              )}
+
+              {careerAdvisorMeta?.fallbackNotice && !scanningCareerAdvisor && (
+                <div className="p-3 rounded-[6px] bg-amber-500/10 border border-amber-500/30 font-sans text-[12px] text-amber-800 dark:text-amber-300 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>{careerAdvisorMeta.fallbackNotice}</span>
+                </div>
+              )}
             </div>
           </section>
         </div>
@@ -1314,19 +1333,44 @@ export default function ProblemsRadarView({
 
       {/* Results List */}
       {displayedProblems.length === 0 ? (
-        <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-8 text-center space-y-3">
-          <p className="font-sans text-[14.5px] font-medium text-[var(--fg)]">
-            {listView === 'saved'
-              ? 'No saved problems in backlog yet.'
-              : radarMode === 'levelup'
-                ? 'Select your focus areas above and click "Recommend Level-Up Problems" to consult Gemini Google Search.'
-                : 'Pick a topic or type a query above, then click Scan Problems.'}
-          </p>
-          <p className="font-sans text-[13px] text-[var(--muted)] max-w-lg mx-auto">
-            {radarMode === 'levelup'
-              ? 'Every problem includes architectural trade-offs, measurable benchmark targets, and reproducible test suites ready for your engineering portfolio.'
-              : 'Pulls verified practitioner discussions and benchmarks from Reddit, Hacker News, GitHub, and arXiv.'}
-          </p>
+        <div className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-8 text-center space-y-4">
+          <div className="space-y-1.5">
+            <p className="font-sans text-[15px] font-semibold text-[var(--fg)]">
+              {listView === 'saved'
+                ? 'No saved problems in backlog yet.'
+                : radarMode === 'levelup'
+                  ? 'Ready to Discover Production AI Benchmarks & Bottlenecks'
+                  : 'Pick a topic or type a query above, then click Scan Problems.'}
+            </p>
+            <p className="font-sans text-[13px] text-[var(--muted)] max-w-lg mx-auto">
+              {radarMode === 'levelup'
+                ? 'SignalDesk uses Gemini Google Search grounding to extract architectural failure modes, baseline-vs-solution comparisons, and measurable KPIs tailored to your profile.'
+                : 'Pulls verified practitioner discussions and benchmarks from Reddit, Hacker News, GitHub, and arXiv.'}
+            </p>
+          </div>
+
+          {radarMode === 'levelup' && listView !== 'saved' && (
+            <div>
+              <button
+                type="button"
+                onClick={() => void handleRunLevelUpScan()}
+                disabled={scanningCareerAdvisor}
+                className="cursor-pointer min-h-[44px] px-6 py-2.5 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 rounded-[6px] font-sans text-[13.5px] font-semibold inline-flex items-center gap-2 shadow-sm transition-opacity"
+              >
+                {scanningCareerAdvisor ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Consulting Gemini Google Search…</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>Recommend Level-Up Problems with Gemini Search</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-4">{displayedProblems.map(renderProblemCard)}</div>
