@@ -1462,7 +1462,6 @@ export default function LabWorkspaceView({
       </div>
     </div>
   );
-  );
 
   const previewFileContent = useMemo(
     () => reproBundle.files.find((f) => f.path === selectedBundleFile)?.content || '',
