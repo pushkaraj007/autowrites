@@ -348,10 +348,6 @@ service cloud.firestore {
     function isValidLabGitHubSync(ghData) {
       return ghData is map
         && ghData.keys().hasAll(['owner', 'repo', 'branch', 'folderPath', 'repoFolderUrl', 'colabGithubUrl'])
-        && ghData.keys().hasOnly([
-          'owner', 'repo', 'branch', 'folderPath', 'repoFolderUrl', 'colabGithubUrl',
-          'lastCommitSha', 'lastPushedAt', 'safetyScanPassedAt', 'lastPushedHash', 'lastCommitMessage'
-        ])
         && ghData.owner is string && ghData.owner.size() >= 1 && ghData.owner.size() <= 100
         && ghData.repo is string && ghData.repo.size() >= 1 && ghData.repo.size() <= 120
         && ghData.branch is string && ghData.branch.size() >= 1 && ghData.branch.size() <= 80
@@ -406,11 +402,6 @@ service cloud.firestore {
     function isValidLabActionsRun(runData) {
       return runData is map
         && runData.keys().hasAll(['owner', 'repo', 'branch', 'workflowFile', 'status'])
-        && runData.keys().hasOnly([
-          'owner', 'repo', 'branch', 'workflowFile', 'status',
-          'runId', 'runUrl', 'conclusion', 'triggeredAt', 'completedAt', 'metricsPulledAt', 'lastError',
-          'failedStepName', 'errorLogExcerpt'
-        ])
         && runData.owner is string && runData.owner.size() >= 1 && runData.owner.size() <= 100
         && runData.repo is string && runData.repo.size() >= 1 && runData.repo.size() <= 120
         && runData.branch is string && runData.branch.size() >= 1 && runData.branch.size() <= 80

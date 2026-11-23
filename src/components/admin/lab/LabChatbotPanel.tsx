@@ -229,10 +229,15 @@ export default function LabChatbotPanel({
     const libs =
       session.suggestedLibraries && session.suggestedLibraries.length > 0
         ? session.suggestedLibraries.join(', ')
-        : 'appropriate open-source Python packages';
+        : 'standard Python packages';
     onModeChange('code');
     await onSendMessage(
-      `Based on our agreed approach, generate the complete, runnable experiment codebase for Step 3 using ${libs}. Include realistic synthetic test fixtures (zero hardcoded fake scores), baseline vs candidate comparison, error-handling assertions, and output [LAB_RESULT_JSON] metrics.`,
+      `Generate the complete, runnable Python experiment benchmark for Step 3 using ${libs}.
+Include:
+1. Realistic synthetic fixtures reflecting actual production edge cases (zero hardcoded fake pass counts).
+2. Naive baseline function vs candidate robust mitigation.
+3. Precise latency profiling (time.perf_counter) and accuracy metrics.
+4. Output structured [LAB_RESULT_JSON] metrics with cases_tested, baseline_accuracy, candidate_accuracy, latency_baseline_ms, latency_candidate_ms.`,
       'code',
     );
   };

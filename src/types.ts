@@ -516,6 +516,9 @@ export interface ProblemCandidate {
     benchmarkMetric: string;
   };
   targetCompanies?: string[];
+  targetCompanyRound?: string;
+  interviewContext?: string;
+  handsOnExercise?: string;
   baselineVsSolution?: {
     baseline: string;
     candidate: string;
@@ -717,6 +720,9 @@ export interface LabProblemRef {
     benchmarkMetric: string;
   };
   targetCompanies?: string[];
+  targetCompanyRound?: string;
+  interviewContext?: string;
+  handsOnExercise?: string;
   baselineVsSolution?: {
     baseline: string;
     candidate: string;

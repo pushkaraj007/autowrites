@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Bookmark,
   BookmarkCheck,
@@ -76,6 +77,7 @@ interface ProblemsRadarViewProps {
     modelUsed: string;
     sourcesQueried: string[];
   } | null;
+  workbenchStatus?: import('../../../types.ts').WorkbenchStatusSummary | null;
   onScanProblems: (query: string, forceRefresh?: boolean) => Promise<void>;
   onScanCareerAdvisor?: (params: {
     domainFocus: string[];
@@ -114,6 +116,15 @@ const TIER_META: Record<
   },
 };
 
+const TARGET_COMPANY_OPTIONS = [
+  'Anthropic',
+  'Stripe',
+  'Databricks',
+  'OpenAI',
+  'Scale AI',
+  'Snowflake',
+];
+
 export default function ProblemsRadarView({
   problems,
   levelUpProblems,
@@ -129,6 +140,7 @@ export default function ProblemsRadarView({
   careerProfile = DEFAULT_CAREER_PROFILE,
   onSaveCareerProfile,
   scanStats,
+  workbenchStatus,
   onScanProblems,
   onScanCareerAdvisor,
   onToggleSaveProblem,
@@ -334,8 +346,6 @@ export default function ProblemsRadarView({
 
   const renderProblemCard = (problem: ProblemCandidate) => {
     const isSaved = savedIdSet.has(problem.id);
-    const rubricOpen = Boolean(expandedRubricIds[problem.id]);
-    const defenseOpen = Boolean(expandedDefenseIds[problem.id]);
     const tierKey: LabExecutionTier = problem.executionTier || 'github_actions_cpu';
     const tierInfo = TIER_META[tierKey];
     const TierIcon = tierInfo.icon;
@@ -359,12 +369,17 @@ export default function ProblemsRadarView({
                 {typeof problem.percentile === 'number' ? ` (Top ${problem.percentile}%)` : ''}
               </span>
             )}
-            {isLevelUp && (
+            {problem.targetCompanyRound ? (
+              <span className="px-2 py-0.5 rounded-[4px] bg-[var(--accent-soft)]/40 border border-[var(--accent)]/30 text-[var(--accent-text)] font-semibold inline-flex items-center gap-1">
+                <Building2 className="w-3.5 h-3.5" />
+                <span>{problem.targetCompanyRound}</span>
+              </span>
+            ) : isLevelUp ? (
               <span className="text-emerald-700 dark:text-emerald-400 font-medium inline-flex items-center gap-1">
                 <Target className="w-3.5 h-3.5" />
                 <span>Level-Up Case Study</span>
               </span>
-            )}
+            ) : null}
             {isResearch && (
               <span className="text-amber-700 dark:text-amber-400 font-medium">
                 · Research Signal
@@ -373,12 +388,6 @@ export default function ProblemsRadarView({
           </div>
 
           <div className="flex items-center gap-2">
-            {problem.targetCompanies && problem.targetCompanies.length > 0 && (
-              <span className="text-[11px] text-[var(--muted)] hidden sm:inline-flex items-center gap-1">
-                <Building2 className="w-3 h-3 text-[var(--accent)]" />
-                <span>Tests at: {problem.targetCompanies.slice(0, 3).join(' · ')}</span>
-              </span>
-            )}
             <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--muted)]">
               <TierIcon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
               <span>{tierInfo.short}</span>
@@ -387,7 +396,7 @@ export default function ProblemsRadarView({
         </div>
 
         {/* Title & Production Failure Summary */}
-        <div className="space-y-2 min-w-0">
+        <div className="space-y-2.5 min-w-0">
           <h3 className="font-serif text-[19px] sm:text-[21px] leading-snug font-medium text-[var(--fg)] break-words">
             {problem.title}
           </h3>
@@ -400,13 +409,13 @@ export default function ProblemsRadarView({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1 font-sans text-[12.5px]">
               <div className="p-2.5 rounded-[5px] border border-red-500/30 bg-red-500/5 text-red-900 dark:text-red-300">
                 <strong className="block font-mono text-[11px] uppercase tracking-wider text-red-700 dark:text-red-400">
-                  Naive Baseline (What Fails):
+                  Naive Baseline (What Fails in Production):
                 </strong>
                 <span className="mt-0.5 block">{problem.baselineVsSolution.baseline}</span>
               </div>
               <div className="p-2.5 rounded-[5px] border border-emerald-500/30 bg-emerald-500/5 text-emerald-900 dark:text-emerald-300">
                 <strong className="block font-mono text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                  Candidate Architecture:
+                  Candidate Architecture (What to Implement):
                 </strong>
                 <span className="mt-0.5 block">{problem.baselineVsSolution.candidate}</span>
               </div>
@@ -419,9 +428,31 @@ export default function ProblemsRadarView({
           ) : null}
         </div>
 
-        {/* Engineering Proof & Benchmark Target */}
+        {/* Real Interview Context & Hands-on Implementation Challenge */}
         {isLevelUp && (
-          <div className="rounded-[6px] border border-[var(--accent)]/30 bg-[var(--surface)] p-3.5 space-y-2.5">
+          <div className="rounded-[6px] border border-[var(--accent)]/30 bg-[var(--surface)] p-3.5 space-y-3">
+            {/* Why Top Companies Ask This in Senior Rounds */}
+            {problem.interviewContext && (
+              <div className="p-2.5 rounded-[5px] bg-[var(--bg)] border border-[var(--border)] text-[12.5px] font-sans text-[var(--fg)] space-y-1">
+                <div className="font-mono text-[11px] font-semibold text-[var(--accent-text)] uppercase tracking-wider flex items-center gap-1.5">
+                  <Building2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>Interview Evaluation Focus ({problem.targetCompanies?.slice(0, 3).join(', ') || 'Target Companies'}):</span>
+                </div>
+                <p className="text-[var(--fg)]/90 leading-relaxed">{problem.interviewContext}</p>
+              </div>
+            )}
+
+            {/* Hands-On Practice Coding Task */}
+            {problem.handsOnExercise && (
+              <div className="p-2.5 rounded-[5px] bg-emerald-500/5 border border-emerald-500/20 text-[12.5px] font-sans text-[var(--fg)] space-y-1">
+                <div className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Hands-On Implementation Challenge:</span>
+                </div>
+                <p className="text-[var(--fg)]/90 leading-relaxed font-mono text-[11.5px]">{problem.handsOnExercise}</p>
+              </div>
+            )}
+
             {/* Target Benchmark KPI & Technical Focus */}
             {(problem.interviewDefense?.benchmarkMetric || problem.learningFocus) && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono">
@@ -447,7 +478,7 @@ export default function ProblemsRadarView({
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted)] font-semibold flex items-center gap-1.5">
                     <Briefcase className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    <span>Engineering Resume Bullet</span>
+                    <span>Portfolio Resume Bullet</span>
                   </span>
                   <button
                     type="button"
@@ -461,16 +492,6 @@ export default function ProblemsRadarView({
                 <div className="font-sans text-[13px] text-[var(--fg)] bg-[var(--bg)] border border-[var(--border)] rounded-[5px] p-2.5 leading-relaxed break-words">
                   • {problem.resumeBullet}
                 </div>
-              </div>
-            )}
-            {/* Core Skill */}
-            {problem.learningFocus && (
-              <div className="pt-1 flex items-start gap-1.5 text-[12px] font-sans border-t border-[var(--border)]/40">
-                <GraduationCap className="w-4 h-4 text-[var(--accent-text)] shrink-0 mt-0.5" />
-                <span className="text-[var(--muted)]">
-                  <strong className="text-[var(--fg)] font-medium">Core Skill Unlocked: </strong>
-                  {problem.learningFocus}
-                </span>
               </div>
             )}
           </div>
@@ -550,49 +571,6 @@ export default function ProblemsRadarView({
           </div>
         )}
 
-        {/* Expandable 7-Dimension Rubric Breakdown */}
-        <div className="border-t border-[var(--border)] pt-2">
-          <button
-            type="button"
-            onClick={() =>
-              setExpandedRubricIds((prev) => ({
-                ...prev,
-                [problem.id]: !prev[problem.id],
-              }))
-            }
-            className="cursor-pointer font-mono text-[11.5px] text-[var(--muted)] hover:text-[var(--fg)] inline-flex items-center gap-1"
-          >
-            <span>{rubricOpen ? 'Hide Rubric Breakdown' : 'Show 7-Dimension Rubric Scores'}</span>
-            {rubricOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          </button>
-
-          {rubricOpen && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2 pt-3 font-mono text-[11px]">
-              {[
-                { label: 'Frequency & Recency', d: problem.rubric.frequencyRecency },
-                { label: 'Unanswered Gap', d: problem.rubric.unansweredGap },
-                { label: 'Measurability', d: problem.rubric.measurability },
-                { label: 'Generalizability', d: problem.rubric.generalizability },
-                { label: 'Stack Fit', d: problem.rubric.stackFit },
-                { label: 'Free Compute Viability', d: problem.rubric.freeCompute },
-              ].map((item) => (
-                <div
-                  key={item.label}
-                  className="border border-[var(--border)] bg-[var(--bg)] rounded-[4px] p-2 space-y-1"
-                >
-                  <div className="text-[var(--muted)] text-[10.5px] truncate">{item.label}</div>
-                  <div className="text-[var(--fg)] font-semibold text-[13px] tabular-nums">
-                    {item.d.score.toFixed(1)} / 5.0
-                  </div>
-                  <div className="text-[var(--muted)] text-[10px] leading-tight line-clamp-2">
-                    {item.d.rationale}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
         {/* Action Row: Save to Backlog & Open in Studio */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)]">
           <button
@@ -622,31 +600,33 @@ export default function ProblemsRadarView({
   };
 
   return (
-    <div className="space-y-6 min-w-0">
-      {/* Milestone Momentum Rail */}
-      <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-3.5">
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 text-[12px]">
-          {[
-            { num: '1', title: 'Discover or Level-Up', sub: 'Real APIs or Career Advisor' },
-            { num: '2', title: 'Scope in Chat', sub: 'Frugal Flash-Lite scoping' },
-            { num: '3', title: 'Hydrogen Notebook', sub: 'High-reasoning multi-cell code' },
-            { num: '4', title: 'Sync & Run CI', sub: 'Actions CPU or Colab run' },
-            { num: '5', title: 'Publish Proof', sub: 'Live case study & portfolio' },
-          ].map((s) => (
-            <div
-              key={s.num}
-              className="border border-[var(--border)] bg-[var(--bg)] rounded-[6px] px-3 py-2 space-y-0.5 min-w-0"
-            >
-              <div className="font-mono text-[11px] font-semibold text-[var(--accent-text)]">
-                {s.num}. {s.title}
-              </div>
-              <div className="font-sans text-[11.5px] text-[var(--muted)] leading-snug truncate">
-                {s.sub}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+    <div className="space-y-5 min-w-0">
+      {/* Live Gemini Quota & Telemetry Deck */}
+      {workbenchStatus?.gemini && (
+        <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-[12px] font-mono shadow-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5" />
+              <span>Gemini Free Quota Today</span>
+            </span>
+            <span className="text-[var(--muted)]">
+              Flash-Lite: <strong className="text-[var(--fg)]">{workbenchStatus.gemini.flashLiteCallsToday}</strong>/{workbenchStatus.gemini.flashLiteDailyCap}
+            </span>
+            <span className="text-[var(--border)]">·</span>
+            <span className="text-[var(--muted)]">
+              Hydrogen: <strong className="text-[var(--fg)]">{workbenchStatus.gemini.hydrogenCallsToday}</strong>/{workbenchStatus.gemini.hydrogenDailyCap}
+            </span>
+            <span className="text-[var(--border)]">·</span>
+            <span className="text-[var(--muted)]">
+              Speed: <strong className="text-[var(--fg)]">{workbenchStatus.gemini.rpmLimit} RPM</strong>
+            </span>
+          </div>
+          <div className="text-[11px] text-[var(--muted)] flex items-center gap-1.5">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Zero-Bill Safe Free Tier</span>
+          </div>
+        </section>
+      )}
 
       {/* Primary Mode Toggle: Level-Up Mode vs Real-World Discover */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
@@ -714,19 +694,41 @@ export default function ProblemsRadarView({
                 <p className="font-sans text-[13.5px] text-[var(--muted)] leading-relaxed">
                   {careerProfile.experienceSummary}
                 </p>
-                {careerProfile.targetCompanies && careerProfile.targetCompanies.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[12px] font-mono text-[var(--muted)]">
-                    <span className="font-semibold text-[var(--fg)]">Target Companies:</span>
-                    {careerProfile.targetCompanies.map((c) => (
-                      <span
-                        key={c}
-                        className="px-2 py-0.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg)] text-[var(--fg)]"
-                      >
-                        {c}
-                      </span>
-                    ))}
+                {/* Interactive 1-Click Target Company Interview Round Selector */}
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--muted)] font-semibold">
+                    <Building2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Target Interview Rounds (click to toggle company focus):</span>
                   </div>
-                )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {TARGET_COMPANY_OPTIONS.map((c) => {
+                      const isSelected = (careerProfile.targetCompanies || []).includes(c);
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={async () => {
+                            const current = careerProfile.targetCompanies || [];
+                            const next = current.includes(c)
+                              ? current.filter((x) => x !== c)
+                              : [...current, c];
+                            const updated = { ...careerProfile, targetCompanies: next };
+                            if (onSaveCareerProfile) {
+                              await onSaveCareerProfile(updated);
+                            }
+                          }}
+                          className={`cursor-pointer min-h-[30px] px-2.5 py-1 rounded-[5px] font-mono text-[11.5px] border transition-all ${
+                            isSelected
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold shadow-xs'
+                              : 'border-[var(--border)] bg-[var(--bg)] text-[var(--muted)] hover:text-[var(--fg)] hover:border-[var(--border-strong)]'
+                          }`}
+                        >
+                          {isSelected ? '✓ ' : '+ '}{c}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               <button

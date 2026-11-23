@@ -193,6 +193,10 @@ export default function LabWorkspaceView({
   onAskCopilot,
   onNotify,
 }: LabWorkspaceViewProps) {
+  const sessionRef = useRef(session);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   const defaultCommitMsg = useMemo(() => buildConventionalCommitMessage(session), [session]);
   const cleanLabRepoName = useMemo(
@@ -291,9 +295,38 @@ export default function LabWorkspaceView({
     setReproPackagesInput(session.reproMetadata.packages.join(', '));
   }, [session.id, session.reproMetadata.packages.join(',')]);
 
+  useEffect(() => {
+    setSelectedRepoFull(
+      session.githubSync
+        ? `${session.githubSync.owner}/${session.githubSync.repo}`
+        : '',
+    );
+    setTargetBranch(session.githubSync?.branch || 'main');
+    setCommitMessage(session.githubSync?.lastCommitMessage || defaultCommitMsg);
+  }, [session.id, defaultCommitMsg]);
+
   const labSlug = slugifyLabName(session.draft?.slug || session.title);
 
   const selectedRepoObj = useMemo(() => {
+    // 1. If session already has an attached repo, use it directly
+    if (session.githubSync?.repo) {
+      const match = ghRepos.find(
+        (r) =>
+          r.name.toLowerCase() === session.githubSync?.repo.toLowerCase() &&
+          (!session.githubSync?.owner || r.owner.toLowerCase() === session.githubSync.owner.toLowerCase()),
+      );
+      if (match) return match;
+      return {
+        id: 0,
+        name: session.githubSync.repo,
+        fullName: `${session.githubSync.owner}/${session.githubSync.repo}`,
+        owner: session.githubSync.owner,
+        defaultBranch: session.githubSync.branch || 'main',
+        private: false,
+        htmlUrl: session.githubSync.repoFolderUrl || `https://github.com/${session.githubSync.owner}/${session.githubSync.repo}`,
+      };
+    }
+    // 2. Look for dedicated repo matching this lab's cleanLabRepoName
     const targetSlug = cleanLabRepoName.toLowerCase();
     const dedicated = ghRepos.find((r) => r.name.toLowerCase() === targetSlug);
     if (dedicated) return dedicated;
@@ -301,7 +334,7 @@ export default function LabWorkspaceView({
       return ghRepos.find((r) => r.fullName === selectedRepoFull);
     }
     return undefined;
-  }, [ghRepos, cleanLabRepoName, selectedRepoFull]);
+  }, [ghRepos, cleanLabRepoName, selectedRepoFull, session.githubSync]);
 
   // Mandatory stripOutputs: true for all reproducibility bundles & pushes
   const reproBundle = useMemo(
@@ -485,9 +518,15 @@ export default function LabWorkspaceView({
   };
 
   const createDedicatedRepoForLab = async (): Promise<GitHubRepoSummary> => {
-    const repoSlug = `lab-${reproBundle.slug}`.slice(0, 80);
+    const currentSession = sessionRef.current;
+    const targetName = (
+      currentSession.githubSync?.repo ||
+      cleanLabRepoName ||
+      `lab-${slugifyLabName(currentSession.draft?.slug || currentSession.title)}`
+    ).slice(0, 80);
+
     const existing = ghRepos.find(
-      (r) => r.name.toLowerCase() === repoSlug.toLowerCase(),
+      (r) => r.name.toLowerCase() === targetName.toLowerCase(),
     );
     if (existing) {
       setSelectedRepoFull(existing.fullName);
@@ -496,8 +535,8 @@ export default function LabWorkspaceView({
     }
 
     const created = await createGitHubLabRepo({
-      name: repoSlug,
-      description: (session.businessProblem || session.title).slice(0, 220),
+      name: targetName,
+      description: (currentSession.businessProblem || currentSession.title).slice(0, 220),
     });
     setGhRepos((prev) => [created, ...prev.filter((r) => r.fullName !== created.fullName)]);
     setSelectedRepoFull(created.fullName);
@@ -505,7 +544,7 @@ export default function LabWorkspaceView({
     return created;
   };
 
-  const handleRunGitHubActions = async (_autoCreateDedicatedRepo = false) => {
+  const handleRunGitHubActions = async () => {
     if (!safetyReport.passed) {
       onNotify(
         `Safety scan blocked dispatch (${safetyReport.criticalCount} critical secret findings). Inspect Step 4 Safety Scan.`,
@@ -516,20 +555,15 @@ export default function LabWorkspaceView({
 
     setDispatchingActions(true);
     try {
-      // ALWAYS ensure every lab runs in its own dedicated repository (lab-<slug>)
-      const repoSlug = `lab-${reproBundle.slug}`.slice(0, 80);
-      const hadExisting = ghRepos.some(
-        (r) => r.name.toLowerCase() === repoSlug.toLowerCase(),
-      );
+      const currentSession = sessionRef.current;
       const targetRepo = await createDedicatedRepoForLab();
-      const createdNewRepo = !hadExisting;
-      const branchToUse = targetRepo.defaultBranch || 'main';
+      const branchToUse = targetBranch || targetRepo.defaultBranch || 'main';
 
-      // Build fresh bundle targeted at resolved repo with includeActionsRunner: true so run_experiment.py is always pushed
-      const actionsBundle = buildReproducibilityBundle(session, {
+      // Build fresh bundle targeted at dedicated repo with includeActionsRunner: true so run_experiment.py is always pushed
+      const actionsBundle = buildReproducibilityBundle(currentSession, {
         stripOutputs: true,
         includeActionsRunner: true,
-        includeFileUploadHelper: Boolean(session.includeFileUploadHelper),
+        includeFileUploadHelper: Boolean(currentSession.includeFileUploadHelper),
         githubOwner: targetRepo.owner,
         githubRepo: targetRepo.name,
         githubBranch: branchToUse,
@@ -544,9 +578,11 @@ export default function LabWorkspaceView({
         files: actionsBundle.files,
       });
 
+      const targetBundleHash = computeLabBundleHash(currentSession);
+
       const nextSession: LabSession = {
-        ...session,
-        status: session.status === 'researching' ? 'experimenting' : session.status,
+        ...currentSession,
+        status: currentSession.status === 'researching' ? 'experimenting' : currentSession.status,
         githubSync: {
           owner: res.owner,
           repo: res.repo,
@@ -556,7 +592,7 @@ export default function LabWorkspaceView({
           colabGithubUrl: res.colabGithubUrl,
           lastCommitSha: res.lastCommitSha,
           lastPushedAt: res.triggeredAt,
-          lastPushedHash: currentBundleHash,
+          lastPushedHash: targetBundleHash,
           lastCommitMessage: commitMessage.trim() || defaultCommitMsg,
           safetyScanPassedAt: res.safetyScanPassedAt,
         },
@@ -571,12 +607,12 @@ export default function LabWorkspaceView({
           triggeredAt: res.triggeredAt,
         },
       };
+
+      sessionRef.current = nextSession;
       onChangeSession(() => nextSession);
       await onSaveSession(nextSession);
       onNotify(
-        createdNewRepo
-          ? `Created ${res.owner}/${res.repo}, pushed lab files, and started GitHub Actions CPU run.`
-          : 'Pushed clean scripts & triggered GitHub Actions CPU runner. Polling status automatically…',
+        `Pushed lab to ${res.owner}/${res.repo} and dispatched GitHub Actions runner.`,
         'success',
       );
     } catch (err) {
@@ -587,7 +623,8 @@ export default function LabWorkspaceView({
   };
 
   const handlePullGitHubActionsMetrics = async (silent = false) => {
-    const ar = session.actionsRun;
+    const currentSession = sessionRef.current;
+    const ar = currentSession.actionsRun;
     if (!ar) return;
     setPullingActionsMetrics(true);
     try {
@@ -595,7 +632,7 @@ export default function LabWorkspaceView({
         owner: ar.owner,
         repo: ar.repo,
         branch: ar.branch,
-        folderPath: session.githubSync?.folderPath || reproBundle.folderPath,
+        folderPath: currentSession.githubSync?.folderPath || reproBundle.folderPath,
       });
 
       const runRec: LabRunRecord = {
@@ -608,12 +645,15 @@ export default function LabWorkspaceView({
         runUrl: ar.runUrl,
       };
 
+      const latestSync = currentSession.githubSync;
+      const targetHash = latestSync?.lastPushedHash || computeLabBundleHash(currentSession);
+
       const nextSession: LabSession = {
-        ...session,
-        pinnedMetrics: mergeMetrics(session.pinnedMetrics, pulled.metrics),
-        runHistory: [runRec, ...(session.runHistory || [])].slice(0, 15),
+        ...currentSession,
+        pinnedMetrics: mergeMetrics(currentSession.pinnedMetrics, pulled.metrics),
+        runHistory: [runRec, ...(currentSession.runHistory || [])].slice(0, 15),
         reproMetadata: {
-          ...session.reproMetadata,
+          ...currentSession.reproMetadata,
           ...pulled.envPatch,
         },
         actionsRun: {
@@ -623,15 +663,17 @@ export default function LabWorkspaceView({
           metricsPulledAt: pulled.pulledAt,
           lastError: undefined,
         },
-        ...(session.githubSync
+        ...(latestSync
           ? {
               githubSync: {
-                ...session.githubSync,
-                lastPushedHash: currentBundleHash,
+                ...latestSync,
+                lastPushedHash: targetHash,
               },
             }
           : {}),
       };
+
+      sessionRef.current = nextSession;
       onChangeSession(() => nextSession);
       await onSaveSession(nextSession);
       if (pulled.metrics.length > 0) {
@@ -655,7 +697,8 @@ export default function LabWorkspaceView({
   };
 
   const handlePollGitHubActions = async (silent = false) => {
-    const ar = session.actionsRun;
+    const currentSession = sessionRef.current;
+    const ar = currentSession.actionsRun;
     if (!ar) return;
     setPollingActions(true);
     try {
@@ -689,7 +732,7 @@ export default function LabWorkspaceView({
       }));
       if (res.status === 'failed') {
         await onSaveSession({
-          ...session,
+          ...currentSession,
           actionsRun: updatedRun,
         });
       }
@@ -1361,139 +1404,64 @@ export default function LabWorkspaceView({
 
   // Shared Public GitHub Connection Box (used in Step 3 Actions & Step 4 Export)
   const renderGitHubConnectControls = () => (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="font-mono text-[11.5px] text-[var(--muted)]">
-          {ghLoadingStatus
-            ? 'Checking GitHub connection…'
-            : ghStatus?.connected
-              ? `Connected as @${ghStatus.login} (${ghStatus.authMode === 'pat' ? 'Free GITHUB_TOKEN PAT' : 'GitHub OAuth'}) · public_repo + workflow`
-              : ghStatus?.configured === false
-                ? 'Add a free GITHUB_TOKEN Personal Access Token in app secrets (no GitHub OAuth App needed) — see Connections & Settings.'
-                : 'Not connected · Least-privilege public_repo + workflow scope only'}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {ghStatus?.connected ? (
+    <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-[6px] border border-[var(--border)] bg-[var(--surface)] text-[12px]">
+      <div className="flex items-center gap-2 flex-wrap min-w-0">
+        <GitBranch className="w-4 h-4 text-[var(--accent)] shrink-0" />
+        <span className="font-mono text-[11.5px] text-[var(--muted)]">
+          {ghLoadingStatus ? (
+            'Checking GitHub connection…'
+          ) : ghStatus?.connected ? (
             <>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowCreateRepo((v) => !v);
-                  if (!newRepoName) setNewRepoName(`lab-${reproBundle.slug}`);
-                }}
-                className="cursor-pointer min-h-[38px] px-3 py-1 border border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)] hover:opacity-90 rounded-[4px] font-mono text-[11.5px] font-medium inline-flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Create New Repo for This Lab</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => void refreshGitHubStatus()}
-                className="cursor-pointer min-h-[38px] px-2.5 py-1 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[4px] font-mono text-[11.5px] text-[var(--fg)] inline-flex items-center gap-1"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Refresh</span>
-              </button>
-              {ghStatus.authMode !== 'pat' && (
-                <button
-                  type="button"
-                  onClick={() => void handleDisconnectGitHub()}
-                  className="cursor-pointer min-h-[38px] px-2.5 py-1 border border-[var(--border)] bg-[var(--bg)] hover:border-red-500/60 rounded-[4px] font-mono text-[11.5px] text-[var(--muted)] hover:text-red-600 dark:hover:text-red-400"
-                >
-                  Disconnect
-                </button>
-              )}
+              Connected as <strong className="text-[var(--fg)]">@{ghStatus.login}</strong> · Dedicated Repo:{' '}
+              <strong className="text-[var(--fg)]">
+                {selectedRepoObj ? `${selectedRepoObj.owner}/${selectedRepoObj.name}` : `${ghStatus.login}/${cleanLabRepoName}`}
+              </strong>{' '}
+              ({targetBranch || 'main'})
             </>
+          ) : ghStatus?.configured === false ? (
+            'Add a free GITHUB_TOKEN Personal Access Token in app secrets to enable 1-click execution.'
           ) : (
-            <button
-              type="button"
-              onClick={() => void handleConnectGitHub()}
-              disabled={ghStatus?.configured === false}
-              className="cursor-pointer min-h-[42px] px-3.5 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-40 rounded-[5px] font-sans text-[12.5px] font-medium inline-flex items-center gap-1.5"
-            >
-              <GitBranch className="w-3.5 h-3.5" />
-              <span>Connect GitHub (Public Lab Repo)</span>
-            </button>
+            'Not connected · Public repository & workflow permissions only'
           )}
-        </div>
+        </span>
       </div>
 
-      {ghStatus?.connected && showCreateRepo && (
-        <div className="border border-[var(--accent)]/40 bg-[var(--bg)] rounded-[5px] p-3 space-y-2">
-          <div className="font-mono text-[11px] text-[var(--fg)] font-medium">
-            Create a dedicated PUBLIC repository for this experiment (gets unlimited free GitHub Actions CPU + 1-click Colab URL):
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={newRepoName}
-              onChange={(e) => setNewRepoName(e.target.value)}
-              placeholder={`lab-${reproBundle.slug}`}
-              className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 bg-[var(--surface)] border border-[var(--border)] rounded-[5px] font-mono text-[12px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-            />
+      <div className="flex items-center gap-2 shrink-0">
+        {ghStatus?.connected ? (
+          <>
             <button
               type="button"
-              onClick={() => void handleCreateLabRepo()}
-              disabled={creatingRepo}
-              className="cursor-pointer min-h-[40px] px-3.5 py-1.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-45 rounded-[5px] font-sans text-[12.5px] font-medium inline-flex items-center justify-center gap-1.5 shrink-0"
+              onClick={() => void refreshGitHubStatus()}
+              title="Refresh GitHub status"
+              className="cursor-pointer min-h-[32px] px-2.5 py-1 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[4px] font-mono text-[11px] text-[var(--fg)] inline-flex items-center gap-1"
             >
-              {creatingRepo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderGit2 className="w-3.5 h-3.5" />}
-              <span>{creatingRepo ? 'Creating…' : 'Create Public Repo'}</span>
+              <RefreshCw className="w-3 h-3" />
+              <span>Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateRepo(false)}
-              className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--border)] bg-[var(--surface)] rounded-[5px] font-mono text-[11.5px] text-[var(--muted)] shrink-0"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
-      {ghStatus?.connected && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div className="sm:col-span-2 space-y-1">
-            <label className="block font-mono text-[11px] text-[var(--muted)]">
-              Target PUBLIC Lab Repository (pick existing or create new above)
-            </label>
-            <select
-              value={selectedRepoFull}
-              onChange={(e) => {
-                setSelectedRepoFull(e.target.value);
-                const found = ghRepos.find((r) => r.fullName === e.target.value);
-                const br = found?.defaultBranch || 'main';
-                if (found) {
-                  setTargetBranch(br);
-                }
-              }}
-              className="w-full min-h-[42px] px-2.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-mono text-[12px] text-[var(--fg)]"
-            >
-              <option value="">
-                {`★ Dedicated Repo: ${cleanLabRepoName} (Auto-created on first run)`}
-              </option>
-              {ghRepos.map((r) => (
-                <option key={r.id} value={r.fullName}>
-                  {r.name.toLowerCase() === cleanLabRepoName.toLowerCase()
-                    ? `✓ ${r.fullName} (Dedicated for this lab)`
-                    : `${r.fullName} (public)`}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="block font-mono text-[11px] text-[var(--muted)]">Branch</label>
-            <input
-              type="text"
-              value={targetBranch}
-              onChange={(e) => setTargetBranch(e.target.value)}
-              className="w-full min-h-[42px] px-2.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-mono text-[12px] text-[var(--fg)]"
-            />
-          </div>
-        </div>
-      )}
+            {ghStatus.authMode !== 'pat' && (
+              <button
+                type="button"
+                onClick={() => void handleDisconnectGitHub()}
+                className="cursor-pointer min-h-[32px] px-2 py-1 border border-[var(--border)] bg-[var(--bg)] hover:border-red-500/60 rounded-[4px] font-mono text-[11px] text-[var(--muted)] hover:text-red-500"
+              >
+                Disconnect
+              </button>
+            )}
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleConnectGitHub()}
+            disabled={ghStatus?.configured === false}
+            className="cursor-pointer min-h-[36px] px-3 py-1.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-40 rounded-[5px] font-sans text-[12px] font-medium inline-flex items-center gap-1.5"
+          >
+            <GitBranch className="w-3.5 h-3.5" />
+            <span>Connect GitHub</span>
+          </button>
+        )}
+      </div>
     </div>
+  );
   );
 
   const previewFileContent = useMemo(
@@ -2205,19 +2173,15 @@ export default function LabWorkspaceView({
                                 : session.actionsRun?.status === 'failed' || session.actionsRun?.conclusion === 'failure'
                                   ? `Run Failed in step "${session.actionsRun?.failedStepName || 'run_experiment'}"`
                                   : isGitHubSynced
-                                    ? 'In Sync with GitHub'
-                                    : 'Changes Pending (Push required)'}
+                                    ? 'In Sync with GitHub · Ready to Run'
+                                    : 'Code Modified · Push & Run required'}
                             </span>
                           </div>
 
                           <div className="flex items-center gap-2 text-[11.5px] text-[var(--muted)]">
-                            {selectedRepoObj ? (
-                              <span>
-                                Target: <strong className="text-[var(--fg)]">{selectedRepoObj.owner}/{selectedRepoObj.name}</strong> ({targetBranch || 'main'})
-                              </span>
-                            ) : (
-                              <span>Default Repo: <strong className="text-[var(--fg)]">{cleanLabRepoName}</strong></span>
-                            )}
+                            <span>
+                              Repo: <strong className="text-[var(--fg)]">{selectedRepoObj ? `${selectedRepoObj.owner}/${selectedRepoObj.name}` : `${ghStatus.login}/${cleanLabRepoName}`}</strong> ({targetBranch || 'main'})
+                            </span>
                             {session.githubSync?.lastCommitSha && (
                               <span className="px-1.5 py-0.5 rounded bg-[var(--bg)] border border-[var(--border)] text-[var(--muted)] font-mono text-[11px]">
                                 {session.githubSync.lastCommitSha.slice(0, 7)}
@@ -2242,8 +2206,8 @@ export default function LabWorkspaceView({
                             ) : !isGitHubSynced ? (
                               <button
                                 type="button"
-                                onClick={() => void handleRunGitHubActions(!selectedRepoObj)}
-                                disabled={dispatchingActions || !safetyReport.passed || !selectedRepoObj}
+                                onClick={() => void handleRunGitHubActions()}
+                                disabled={dispatchingActions || !safetyReport.passed}
                                 className="cursor-pointer min-h-[42px] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 rounded-[6px] font-sans text-[13px] font-semibold inline-flex items-center gap-2 shadow-sm"
                               >
                                 {pushingGitHub || dispatchingActions ? (
@@ -2256,7 +2220,7 @@ export default function LabWorkspaceView({
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => void handleRunGitHubActions(!selectedRepoObj)}
+                                onClick={() => void handleRunGitHubActions()}
                                 disabled={dispatchingActions || !safetyReport.passed}
                                 className="cursor-pointer min-h-[42px] px-4 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-45 rounded-[6px] font-sans text-[13px] font-semibold inline-flex items-center gap-2 shadow-sm"
                               >
@@ -2274,7 +2238,7 @@ export default function LabWorkspaceView({
                               <button
                                 type="button"
                                 onClick={() => void handlePushBundleToGitHub(true)}
-                                disabled={pushingGitHub || !safetyReport.passed || !selectedRepoObj}
+                                disabled={pushingGitHub || !safetyReport.passed}
                                 className="cursor-pointer min-h-[42px] px-3.5 py-2 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] disabled:opacity-45 rounded-[6px] font-sans text-[12.5px] font-medium text-[var(--fg)] inline-flex items-center gap-1.5"
                               >
                                 {pushingGitHub ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
@@ -2296,23 +2260,34 @@ export default function LabWorkspaceView({
                             )}
                           </div>
 
-                          {/* Right Action Icons: Refresh / Link to GitHub */}
+                          {/* Right Action Icons: View on GitHub & Refresh Status */}
                           <div className="flex items-center gap-2">
-                            {session.actionsRun?.runUrl && (
+                            {session.actionsRun?.runUrl ? (
                               <a
                                 href={session.actionsRun.runUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="min-h-[38px] px-3 py-1.5 font-mono text-[11.5px] text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
                               >
-                                <span>View on GitHub</span>
+                                <span>View Workflow Run</span>
                                 <ExternalLink className="w-3 h-3" />
                               </a>
-                            )}
+                            ) : selectedRepoObj?.htmlUrl ? (
+                              <a
+                                href={selectedRepoObj.htmlUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[38px] px-3 py-1.5 font-mono text-[11.5px] text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
+                              >
+                                <span>View Repo</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : null}
+
                             <button
                               type="button"
                               onClick={() => void handlePollGitHubActions(false)}
-                              disabled={pollingActions}
+                              disabled={pollingActions || !session.actionsRun}
                               title="Refresh Actions run status"
                               className="cursor-pointer min-h-[38px] px-2.5 py-1.5 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] disabled:opacity-45 rounded-[6px] text-[var(--muted)] hover:text-[var(--fg)] inline-flex items-center gap-1"
                             >

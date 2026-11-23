@@ -1765,6 +1765,9 @@ export function synthesizeFallbackLevelUpProblems(params: {
   benchmarkMetric: string;
   resumeBullet: string;
   targetCompanies: string[];
+  targetCompanyRound?: string;
+  interviewContext?: string;
+  handsOnExercise?: string;
   learningFocus: string;
   stackTags: string[];
   suggestedLibraries: string[];
@@ -1788,7 +1791,12 @@ export function synthesizeFallbackLevelUpProblems(params: {
       benchmarkMetric: 'Paragraph boundary F1 >= 0.94, Reading-order accuracy >= 0.98, Peak memory < 65MB',
       resumeBullet:
         'Designed layout-aware PDF extraction pipeline with spatial coordinate clustering, improving multi-column paragraph boundary F1 from 0.62 to 0.95 with zero OCR dependency.',
-      targetCompanies: companies,
+      targetCompanies: ['Scale AI', 'Anthropic', 'Stripe'],
+      targetCompanyRound: 'Scale AI · Document Systems & Spatial Annotation Round',
+      interviewContext:
+        'Scale AI and Anthropic test candidates on building robust spatial extraction for complex multi-column documents without relying on slow OCR.',
+      handsOnExercise:
+        'Implement spatial geometry clustering in Python: extract raw bounding boxes with PyMuPDF, cluster vertically proximal blocks into paragraphs, and verify reading-order accuracy.',
       learningFocus: 'Spatial document geometry, bounding-box provenance, and column-aware chunking',
       stackTags: ['document-intelligence', 'pymupdf', 'rag-evaluation', 'duckdb'],
       suggestedLibraries: ['pymupdf', 'pdfplumber', 'pydantic', 'duckdb'],
@@ -1807,6 +1815,11 @@ export function synthesizeFallbackLevelUpProblems(params: {
       resumeBullet:
         'Architected speculative decoding evaluation harness with tree-attention verification, delivering 2.3x token throughput speedup under strict KV-cache memory limits.',
       targetCompanies: ['OpenAI', 'Anthropic', 'Databricks'],
+      targetCompanyRound: 'OpenAI · Core Inference & Systems Infrastructure Round',
+      interviewContext:
+        'OpenAI and Anthropic test candidates on KV-cache memory limits, token throughput trade-offs, and draft-model verification algorithms.',
+      handsOnExercise:
+        'Build a speculative execution benchmark harness comparing token throughput and latency speedup across simulated domain distributions.',
       learningFocus: 'High-throughput LLM serving, speculative decoding, and KV cache optimization',
       stackTags: ['inference-quantization', 'vllm', 'torch', 'benchmarks'],
       suggestedLibraries: ['torch', 'transformers', 'vllm', 'pydantic'],
@@ -1824,7 +1837,12 @@ export function synthesizeFallbackLevelUpProblems(params: {
       benchmarkMetric: 'Retrieval Recall@5 >= 0.93, NDCG@10 >= 0.89, Index latency <= 45ms',
       resumeBullet:
         'Implemented hybrid RRF search architecture combining BM25 and dense embeddings, boosting enterprise retrieval recall@5 from 0.71 to 0.93 with sub-50ms latency.',
-      targetCompanies: ['Stripe', 'Databricks', 'Snowflake'],
+      targetCompanies: ['Snowflake', 'Databricks', 'Stripe'],
+      targetCompanyRound: 'Snowflake · Distributed Search & Query Optimization Round',
+      interviewContext:
+        'Snowflake and Databricks test hybrid retrieval architecture to ensure exact identifier queries never get drowned out by semantic vector approximations.',
+      handsOnExercise:
+        'Write a DuckDB / Python hybrid search engine that computes BM25 scores and vector similarities, blends them via Reciprocal Rank Fusion (k=60), and asserts recall@k.',
       learningFocus: 'Hybrid retrieval algorithms, Reciprocal Rank Fusion (RRF), and dense-sparse index trade-offs',
       stackTags: ['rag-hybrid-search', 'duckdb', 'sentence-transformers', 'evals-benchmarks'],
       suggestedLibraries: ['duckdb', 'rank-bm25', 'sentence-transformers', 'numpy'],
@@ -1843,6 +1861,11 @@ export function synthesizeFallbackLevelUpProblems(params: {
       resumeBullet:
         'Engineered two-tier streaming PII guardrail processing 10,000 req/s at p99 < 16ms, achieving 99.2% precision while slashing API evaluation costs by 94%.',
       targetCompanies: ['Stripe', 'Anthropic', 'Apple'],
+      targetCompanyRound: 'Stripe · Production Engineering & Infrastructure Take-Home',
+      interviewContext:
+        'Stripe tests candidates on designing high-throughput streaming safety filters that must operate under strict 20ms p99 SLAs without leaking credentials.',
+      handsOnExercise:
+        'Implement a compiled regex Aho-Corasick scanner with synthetic token generation, benchmark p99 execution latency, and verify zero leakages.',
       learningFocus: 'Deterministic security filtering, low-latency regex engines, and ONNX runtime optimizations',
       stackTags: ['guardrails-routing', 'presidio', 'duckdb', 'security'],
       suggestedLibraries: ['presidio-analyzer', 'spacy', 'regex', 'pydantic'],
@@ -1861,6 +1884,11 @@ export function synthesizeFallbackLevelUpProblems(params: {
       resumeBullet:
         'Architected schema-validated Text-to-SQL compiler with AST linting and EXPLAIN dry-run assertions, eliminating catastrophic full-table scans in production.',
       targetCompanies: ['Databricks', 'Snowflake', 'Stripe'],
+      targetCompanyRound: 'Databricks · Data Systems & Large-Scale ML Platform Coding',
+      interviewContext:
+        'Databricks evaluates candidates on preventing catastrophic full-table scans and verifying AST schema integrity before database execution.',
+      handsOnExercise:
+        'Use sqlglot in Python to parse generated SQL ASTs, validate table names against a catalog schema, and run EXPLAIN dry-run assertions in DuckDB.',
       learningFocus: 'SQL AST manipulation, database execution plans, and query linting with sqlglot',
       stackTags: ['text-to-sql', 'sqlglot', 'duckdb', 'data-pipelines'],
       suggestedLibraries: ['sqlglot', 'duckdb', 'pydantic'],
@@ -1879,6 +1907,11 @@ export function synthesizeFallbackLevelUpProblems(params: {
       resumeBullet:
         'Constructed deterministic agentic workflow runtime with stateful checkpointing, achieving 94% task completion and automated recovery from downstream tool failures.',
       targetCompanies: ['Anthropic', 'Databricks', 'Scale AI'],
+      targetCompanyRound: 'Anthropic · AI Systems & Tool Trajectory Round',
+      interviewContext:
+        'Anthropic tests candidates on building deterministic evaluation assertions for stateful agent graphs to detect and break infinite loops.',
+      handsOnExercise:
+        'Build a state machine graph in Python with transactional state checkpoints and tool-call schema validators.',
       learningFocus: 'Stateful agent architectures, graph state machines, and checkpoint recovery',
       stackTags: ['structured-agents', 'langgraph', 'pydantic', 'evals-benchmarks'],
       suggestedLibraries: ['langgraph', 'pydantic', 'duckdb'],
@@ -2187,6 +2220,9 @@ Return ONLY a fenced \`\`\`json block:
         Array.isArray(p.targetCompanies) && p.targetCompanies.length > 0
           ? p.targetCompanies.map((c) => anonymizeText(String(c).trim())).filter(Boolean).slice(0, 4)
           : (profile?.targetCompanies || ['Anthropic', 'Stripe', 'Databricks']).slice(0, 3),
+      targetCompanyRound: typeof p.targetCompanyRound === 'string' ? anonymizeText(p.targetCompanyRound.trim()).slice(0, 160) : undefined,
+      interviewContext: typeof p.interviewContext === 'string' ? anonymizeText(p.interviewContext.trim()).slice(0, 360) : undefined,
+      handsOnExercise: typeof p.handsOnExercise === 'string' ? anonymizeText(p.handsOnExercise.trim()).slice(0, 400) : undefined,
       baselineVsSolution: baselineSol,
       executionTier: tierInfo.tier,
       executionReason: tierInfo.reason,

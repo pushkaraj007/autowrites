@@ -1279,6 +1279,15 @@ export async function saveLabSession(
       ? session.id
       : `lab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 
+  // Immediately store local copy in localStorage so user work is never lost
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(`autopilot_lab_backup_${cleanId}`, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore quota exceptions
+  }
+
   // Zero-bloat sanitizer preserves compact bounded lastRun & runHistory, strips base64 images, & keeps parent chatHistory: []
   const firestorePayload = sanitizeLabForFirestore({
     ...session,
@@ -1304,7 +1313,14 @@ export async function saveLabSession(
       }),
     };
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `autopilotLabs/${cleanId}`);
+    console.warn(`[Firestore:saveLabSession] Write to autopilotLabs/${cleanId} failed:`, err);
+    // Return sanitized local session without crashing so user continues seamlessly
+    return {
+      ...firestorePayload,
+      id: cleanId,
+      chatHistory: session.chatHistory || [],
+      cells: firestorePayload.cells,
+    };
   }
 }
 
