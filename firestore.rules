@@ -451,6 +451,7 @@ service cloud.firestore {
           'sources', 'priorArtLinks', 'signalKind', 'executionTier', 'executionReason',
           'suggestedLibraries', 'rank', 'percentile', 'discoveryMode', 'careerRelevance',
           'learningFocus', 'resumeBullet', 'interviewDefense', 'targetCompanies',
+          'targetCompanyRound', 'interviewContext', 'handsOnExercise',
           'baselineVsSolution', 'rubric', 'status', 'discoveredAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
@@ -472,9 +473,12 @@ service cloud.firestore {
         && (!('resumeBullet' in data) || (data.resumeBullet is string && data.resumeBullet.size() <= 800))
         && (!('interviewDefense' in data) || data.interviewDefense is map)
         && (!('targetCompanies' in data) || (data.targetCompanies is list && data.targetCompanies.size() <= 20))
+        && (!('targetCompanyRound' in data) || (data.targetCompanyRound is string && data.targetCompanyRound.size() <= 120))
+        && (!('interviewContext' in data) || (data.interviewContext is string && data.interviewContext.size() <= 2000))
+        && (!('handsOnExercise' in data) || (data.handsOnExercise is string && data.handsOnExercise.size() <= 2000))
         && (!('baselineVsSolution' in data) || data.baselineVsSolution is map)
         && data.rubric is map
-        && data.status in ['new', 'saved', 'investigating', 'archived']
+        && data.status in ['new', 'saved', 'curated', 'investigating', 'archived']
         && isValidDateString(data.discoveredAt)
         && isValidDateString(data.updatedAt);
     }

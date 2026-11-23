@@ -84,6 +84,7 @@ interface ProblemsRadarViewProps {
     customGoal?: string;
   }) => Promise<void>;
   onToggleSaveProblem: (problem: ProblemCandidate) => Promise<void>;
+  onClearCuratedProblems?: () => Promise<void>;
   onStartLabFromProblem: (problem: ProblemCandidate) => Promise<void>;
   onStartCustomLab: (params: {
     title: string;
@@ -144,6 +145,7 @@ export default function ProblemsRadarView({
   onScanProblems,
   onScanCareerAdvisor,
   onToggleSaveProblem,
+  onClearCuratedProblems,
   onStartLabFromProblem,
   onStartCustomLab,
   onNotify,
@@ -659,12 +661,23 @@ export default function ProblemsRadarView({
 
         {careerAdvisorMeta && radarMode === 'levelup' && (
           <div className="font-mono text-[11.5px] text-[var(--muted)] flex flex-wrap items-center gap-2 self-center sm:self-auto">
-            <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-              <Globe className="w-3.5 h-3.5" />
-              <span>Grounded via Google Search ({careerAdvisorMeta.verifiedSourceCount} sources)</span>
-            </span>
-            <span className="text-[var(--border)]">·</span>
-            <span>Model: {careerAdvisorMeta.modelUsed}</span>
+            {careerAdvisorMeta.groundedUsed && careerAdvisorMeta.verifiedSourceCount > 0 ? (
+              <span className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+                <Globe className="w-3.5 h-3.5" />
+                <span>Grounded via Google Search ({careerAdvisorMeta.verifiedSourceCount} sources)</span>
+              </span>
+            ) : (
+              <span className="flex items-center gap-1.5 text-blue-500 dark:text-blue-400 font-medium">
+                <Target className="w-3.5 h-3.5" />
+                <span>Interview Grounded · {careerAdvisorMeta.modelUsed}</span>
+              </span>
+            )}
+            {careerAdvisorMeta.fallbackNotice && (
+              <>
+                <span className="text-[var(--border)]">·</span>
+                <span className="text-amber-500">{careerAdvisorMeta.fallbackNotice}</span>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -973,8 +986,18 @@ export default function ProblemsRadarView({
                       }
                     }}
                     placeholder="Search engineering challenge (e.g. Multi-column financial PDF table extraction, LangGraph cyclic recovery, Text-to-SQL schema routing)…"
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+                    className="w-full min-h-[44px] pl-10 pr-9 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
                   />
+                  {levelUpSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setLevelUpSearchQuery('')}
+                      className="cursor-pointer absolute right-3 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--fg)] p-1 rounded-[3px]"
+                      title="Clear search text"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -1306,7 +1329,7 @@ export default function ProblemsRadarView({
       )}
 
       {/* Results Header: Ranked vs Saved Backlog */}
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2 pt-2">
         <div className="flex items-center gap-4 font-sans text-[13.5px]">
           <button
             type="button"
@@ -1331,6 +1354,23 @@ export default function ProblemsRadarView({
             Saved Backlog ({savedProblems.length})
           </button>
         </div>
+
+        {/* Clear Option for Previously Generated/Searched Curated Problems */}
+        {radarMode === 'levelup' && listView === 'scan' && displayedProblems.length > 0 && onClearCuratedProblems && (
+          <button
+            type="button"
+            onClick={() => {
+              if (window.confirm('Clear all previously generated and searched Level-Up problems from history? (Saved backlog problems will be kept)')) {
+                void onClearCuratedProblems();
+              }
+            }}
+            className="cursor-pointer min-h-[30px] px-2.5 py-1 rounded-[5px] border border-[var(--border)] bg-[var(--surface)] hover:border-red-500/50 hover:text-red-500 font-mono text-[11.5px] text-[var(--muted)] inline-flex items-center gap-1.5 transition-colors"
+            title="Clear all previously curated problems history"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Clear History</span>
+          </button>
+        )}
       </div>
 
       {/* Results List */}

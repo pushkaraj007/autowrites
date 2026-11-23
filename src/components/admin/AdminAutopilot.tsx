@@ -35,6 +35,9 @@ import {
   triggerServerSeoRefresh,
   fetchCareerProfile,
   saveCareerProfile,
+  loadCuratedLevelUpProblems,
+  saveCuratedLevelUpProblems,
+  clearCuratedLevelUpProblems,
   DEFAULT_CAREER_PROFILE,
 } from '../../services/autopilotService.ts';
 import { savePost } from '../../services/firestoreService.ts';
@@ -499,19 +502,30 @@ export function AdminAutopilot({
       ]);
       if (!active) return;
       setSavedLabs(labs);
-      setSavedProblems(probs);
+      setSavedProblems(probs.filter((p) => p.status === 'saved'));
       if (labs.length > 0) {
         setActiveLab(labs[0]);
         void hydrateLabChatFromSubcollection(labs[0]);
       }
-      if (probs.length > 0) {
-        setLevelUpProblems(
-          probs.filter((p) => p.discoveryMode === 'career_advisor'),
-        );
-        setDiscoverProblems(
-          probs.filter((p) => p.discoveryMode !== 'career_advisor'),
-        );
+
+      // Restore previously generated and searched curated problems from local storage and Firestore
+      const localCurated = loadCuratedLevelUpProblems();
+      const firestoreCurated = probs.filter((p) => p.discoveryMode === 'career_advisor');
+      const curatedMap = new Map<string, ProblemCandidate>();
+      for (const p of firestoreCurated) {
+        if (p.title) curatedMap.set(p.title.trim().toLowerCase(), p);
       }
+      for (const p of localCurated) {
+        if (p.title && !curatedMap.has(p.title.trim().toLowerCase())) {
+          curatedMap.set(p.title.trim().toLowerCase(), p);
+        }
+      }
+      const initialCurated = Array.from(curatedMap.values());
+      setLevelUpProblems(initialCurated);
+
+      setDiscoverProblems(
+        probs.filter((p) => p.discoveryMode !== 'career_advisor'),
+      );
       void refreshWorkbenchStatus();
     })();
     return () => {
@@ -556,7 +570,16 @@ export function AdminAutopilot({
         ...params,
         profile: careerProfile,
       });
-      setLevelUpProblems(res.problems);
+
+      // Merge newly curated problems with previously generated/searched history (deduplicated by title)
+      setLevelUpProblems((prev) => {
+        const newTitles = new Set(res.problems.map((p) => p.title.trim().toLowerCase()));
+        const preserved = prev.filter((p) => !newTitles.has(p.title.trim().toLowerCase()));
+        const merged = [...res.problems, ...preserved];
+        void saveCuratedLevelUpProblems(merged);
+        return merged;
+      });
+
       setCareerAdvisorMeta({
         groundedUsed: res.groundedUsed,
         verifiedSourceCount: res.verifiedSourceCount,
@@ -572,6 +595,16 @@ export function AdminAutopilot({
       notify(err instanceof Error ? err.message : 'Level-Up Advisor scan failed.', 'error');
     } finally {
       setScanningCareerAdvisor(false);
+    }
+  };
+
+  const handleClearCuratedProblems = async () => {
+    try {
+      await clearCuratedLevelUpProblems(levelUpProblems);
+      setLevelUpProblems([]);
+      notify('Curated Level-Up problems history cleared.', 'info');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to clear curated problems.', 'error');
     }
   };
 
@@ -1566,6 +1599,7 @@ export function AdminAutopilot({
           onScanProblems={handleScanProblems}
           onScanCareerAdvisor={handleScanCareerAdvisor}
           onToggleSaveProblem={handleToggleSaveProblem}
+          onClearCuratedProblems={handleClearCuratedProblems}
           onStartLabFromProblem={handleStartLabFromProblem}
           onStartCustomLab={handleStartCustomLab}
           onNotify={notify}

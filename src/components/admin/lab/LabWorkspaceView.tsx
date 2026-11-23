@@ -78,6 +78,7 @@ import {
   inferPipPackagesFromCells,
   resolveEffectiveExecutionTier,
   scanBundleForSafety,
+  slugifyLabName,
 } from '../../../utils/labSafetyAndBundle.ts';
 import LabChatbotPanel from './LabChatbotPanel.tsx';
 import LabCoEditView from './LabCoEditView.tsx';

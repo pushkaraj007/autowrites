@@ -20,6 +20,7 @@ import type {
   AutopilotStreamEvent,
   NarrativeArcId,
   Post,
+  ProblemCandidate,
   ScheduledCampaignJob,
 } from '../types.ts';
 import {
@@ -1926,23 +1927,34 @@ export async function verifyReferenceUrl(
   return (await res.json()) as { ok: boolean; status: number; verifiedAt: string; reason?: string };
 }
 
-export async function fetchSavedProblems(): Promise<import('../types.ts').ProblemCandidate[]> {
+export async function fetchSavedProblems(): Promise<ProblemCandidate[]> {
   try {
-    const q = query(collection(db, 'autopilotProblems'), orderBy('updatedAt', 'desc'), limit(40));
+    const q = query(collection(db, 'autopilotProblems'), orderBy('updatedAt', 'desc'), limit(100));
     const snap = await getDocs(q);
     trackFirestoreRead(Math.max(1, snap.docs.length), Math.max(800, snap.docs.length * 1600));
     return snap.docs.map((d) => ({
-      ...(d.data() as Omit<import('../types.ts').ProblemCandidate, 'id'>),
+      ...(d.data() as Omit<ProblemCandidate, 'id'>),
       id: d.id,
     }));
   } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, 'autopilotProblems');
+    console.warn('[ProblemRadar] fetchSavedProblems fallback from localStorage:', err);
+    const fallbackList: ProblemCandidate[] = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('autopilot_problem_backup_')) {
+          const item = JSON.parse(localStorage.getItem(k) || '{}');
+          if (item && item.id) fallbackList.push(item);
+        }
+      }
+    } catch {}
+    return fallbackList;
   }
 }
 
 export async function saveProblemCandidate(
-  problem: import('../types.ts').ProblemCandidate,
-): Promise<import('../types.ts').ProblemCandidate> {
+  problem: ProblemCandidate,
+): Promise<ProblemCandidate> {
   const cleanId =
     problem.id && /^[a-zA-Z0-9_-]{1,120}$/.test(problem.id)
       ? problem.id
@@ -1978,6 +1990,15 @@ export async function saveProblemCandidate(
     targetCompanies: problem.targetCompanies
       ? problem.targetCompanies.map((c) => anonymizeText(c).slice(0, 50)).slice(0, 15)
       : undefined,
+    targetCompanyRound: problem.targetCompanyRound
+      ? anonymizeText(problem.targetCompanyRound).slice(0, 100)
+      : undefined,
+    interviewContext: problem.interviewContext
+      ? anonymizeText(problem.interviewContext).slice(0, 1800)
+      : undefined,
+    handsOnExercise: problem.handsOnExercise
+      ? anonymizeText(problem.handsOnExercise).slice(0, 1800)
+      : undefined,
     baselineVsSolution: problem.baselineVsSolution
       ? {
           baseline: anonymizeText(problem.baselineVsSolution.baseline || '').slice(0, 400),
@@ -1990,21 +2011,96 @@ export async function saveProblemCandidate(
     updatedAt: now,
   });
 
+  const savedRecord = { id: cleanId, ...payload } as ProblemCandidate;
+
+  // Always back up locally so no progress is ever lost offline or across auth boundaries
+  try {
+    localStorage.setItem(`autopilot_problem_backup_${cleanId}`, JSON.stringify(savedRecord));
+  } catch {}
+
   try {
     await setDoc(doc(db, 'autopilotProblems', cleanId), payload);
     trackFirestoreWrite(1);
-    return { id: cleanId, ...payload };
+    return savedRecord;
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `autopilotProblems/${cleanId}`);
+    console.warn(`[ProblemRadar] Firestore problem save failed for ${cleanId}, using local backup:`, err);
+    return savedRecord;
   }
 }
 
 export async function deleteProblemCandidate(problemId: string): Promise<void> {
   try {
+    localStorage.removeItem(`autopilot_problem_backup_${problemId}`);
+  } catch {}
+
+  try {
     await deleteDoc(doc(db, 'autopilotProblems', problemId));
     trackFirestoreWrite(1);
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `autopilotProblems/${problemId}`);
+    console.warn(`[ProblemRadar] Firestore problem delete failed for ${problemId}:`, err);
+  }
+}
+
+// =========================================================================
+// Curated Level-Up Problems Persistence & History Management
+// =========================================================================
+const CURATED_LEVELUP_KEY = 'autopilot_curated_levelup_problems';
+
+export function loadCuratedLevelUpProblems(): ProblemCandidate[] {
+  try {
+    const raw = localStorage.getItem(CURATED_LEVELUP_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCuratedLevelUpProblems(
+  problems: ProblemCandidate[],
+): Promise<void> {
+  try {
+    localStorage.setItem(CURATED_LEVELUP_KEY, JSON.stringify(problems.slice(0, 60)));
+  } catch (err) {
+    console.warn('[ProblemRadar] Failed to persist curated problems locally:', err);
+  }
+
+  // Best-effort async save to Firestore autopilotProblems collection
+  try {
+    const promises = problems.slice(0, 30).map((p) =>
+      saveProblemCandidate({
+        ...p,
+        discoveryMode: 'career_advisor',
+        status: p.status || 'new',
+      }).catch((e) => {
+        console.warn('[ProblemRadar] Firestore problem candidate batch save failed:', e);
+        return null;
+      }),
+    );
+    await Promise.allSettled(promises);
+  } catch (err) {
+    console.warn('[ProblemRadar] Batch Firestore curated save failed:', err);
+  }
+}
+
+export async function clearCuratedLevelUpProblems(
+  existingProblems?: ProblemCandidate[],
+): Promise<void> {
+  try {
+    localStorage.removeItem(CURATED_LEVELUP_KEY);
+  } catch {}
+
+  try {
+    if (existingProblems && existingProblems.length > 0) {
+      // Keep any problems that have been explicitly saved to the backlog
+      const toDelete = existingProblems.filter((p) => p.status !== 'saved');
+      await Promise.allSettled(
+        toDelete.map((p) => deleteProblemCandidate(p.id).catch(() => {})),
+      );
+    }
+  } catch (err) {
+    console.warn('[ProblemRadar] Error clearing curated problems from Firestore:', err);
   }
 }
 

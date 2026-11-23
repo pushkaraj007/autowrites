@@ -294,16 +294,36 @@ export async function generateWithBackoffAndFallback(params: {
         }
       }
 
-      if (is429 && attempt < maxRetries) {
-        const jitter = Math.round(Math.random() * 150);
+      const isTransient = is429 || status === 503 || status === 500;
+      if (isTransient && attempt < maxRetries) {
+        const jitter = Math.round(Math.random() * 250) + 200;
         await sleep(baseDelayMs * Math.pow(2, attempt) + jitter);
         continue;
       }
 
-      if ((is429 || status === 503 || status === 500) && primary !== fallback) {
+      // If search tool caused high-demand 503 or 429 on primary, retry ungrounded before failing
+      if (isTransient && params.config && 'tools' in params.config) {
+        const ungroundedConfig = { ...params.config };
+        delete ungroundedConfig.tools;
+        try {
+          const response = await attemptCall(primary, ungroundedConfig);
+          return {
+            response,
+            modelUsed: primary,
+            fallbackNotice: 'Answered without external search grounding due to temporary search tool capacity.',
+          };
+        } catch {
+          // continue to fallback
+        }
+      }
+
+      if (isTransient && primary !== fallback) {
         const fallbackConfig = params.config ? { ...params.config } : undefined;
         if (fallbackConfig && 'tools' in fallbackConfig) {
           delete fallbackConfig.tools;
+        }
+        if (fallbackConfig && 'thinkingConfig' in fallbackConfig) {
+          delete fallbackConfig.thinkingConfig;
         }
         try {
           const response = await attemptCall(fallback, fallbackConfig);
