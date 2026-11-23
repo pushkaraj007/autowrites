@@ -195,7 +195,10 @@ export default function LabWorkspaceView({
 }: LabWorkspaceViewProps) {
 
   const defaultCommitMsg = useMemo(() => buildConventionalCommitMessage(session), [session]);
-  const cleanLabRepoName = useMemo(() => buildCleanRepoName(session.title), [session.title]);
+  const cleanLabRepoName = useMemo(
+    () => buildCleanRepoName(session.draft?.slug || session.title),
+    [session.draft?.slug, session.title],
+  );
 
   const effectiveTierInfo = useMemo(() => resolveEffectiveExecutionTier(session), [session]);
   const effectiveTier = effectiveTierInfo.tier;
@@ -289,7 +292,6 @@ export default function LabWorkspaceView({
   }, [session.id, session.reproMetadata.packages.join(',')]);
 
   const labSlug = slugifyLabName(session.draft?.slug || session.title);
-  const cleanLabRepoName = `lab-${labSlug}`.slice(0, 80);
 
   const selectedRepoObj = useMemo(() => {
     const targetSlug = cleanLabRepoName.toLowerCase();
