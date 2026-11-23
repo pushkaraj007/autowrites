@@ -592,12 +592,16 @@ async function fetchHackerNewsProblems(hnQueries: string[]): Promise<RawOfficial
  */
 async function fetchRedditProductionProblems(queries: string[]): Promise<RawOfficialItem[]> {
   const out: RawOfficialItem[] = [];
-  const subreddits = 'MachineLearning+LocalLLaMA+datascience';
-  const queryTerms = queries.slice(0, 2).map((q) => q.trim()).filter(Boolean);
+  const subreddits = 'MachineLearning+LocalLLaMA+datascience+dataengineering+learnmachinelearning';
+  const queryTerms = queries.slice(0, 3).map((q) => q.trim()).filter(Boolean);
   const searchQueries =
     queryTerms.length > 0
       ? queryTerms
-      : ['production bottleneck OR latency spike OR benchmark', 'hackathon challenge OR RAG failure'];
+      : [
+          'production bottleneck OR benchmark OR latency spike',
+          'hackathon problem statement OR challenge OR evaluation',
+          'RAG retrieval failure OR memory leak OR accuracy drop',
+        ];
 
   for (const q of searchQueries) {
     try {
@@ -1514,6 +1518,7 @@ ${JSON.stringify(compactInput, null, 2)}`;
           sources: matchedSources,
           priorArtLinks,
           signalKind,
+          discoveryMode: 'radar',
           executionTier: tierInfo.tier,
           executionReason: tierInfo.reason,
           suggestedLibraries: tierInfo.suggestedLibraries,
@@ -1711,7 +1716,7 @@ export async function generateCareerLevelUpProblems(params: {
     allowGrounding = false;
   }
 
-  const prompt = `You are a Principal AI Systems Architect & Elite Career Strategist preparing a high-caliber engineer to land ${targetRole} positions at top-tier companies (${targetCompanies}).
+  const prompt = `You are a Principal AI Systems Architect & Elite Engineering Mentor preparing a high-caliber engineer to solve production-grade problems at top-tier companies (${targetCompanies}).
 
 ENGINEER BACKGROUND & PRODUCTION FOUNDATION (build upward from this foundation—do NOT repeat beginner tutorial toy problems):
 ${profileContext}
@@ -1723,15 +1728,15 @@ ${customGoal ? `SPECIFIC CANDIDATE OBJECTIVE / CHALLENGE: ${customGoal}` : ''}
 
 ${
   allowGrounding
-    ? 'Use Google Search to ground each recommendation in real, current production bottlenecks, Reddit (r/MachineLearning, r/LocalLLaMA) engineer debates, arXiv benchmark papers, hackathon problem statements, or take-home system design challenges from 2024–2026.'
+    ? 'Use Google Search to ground each recommendation in real, current production bottlenecks, Reddit (r/MachineLearning, r/LocalLLaMA) engineer debates, arXiv benchmark papers, hackathon problem statements, or hard technical challenges from 2024–2026.'
     : 'Recommend concrete, real-world production AI bottlenecks grounded in top-tier enterprise engineering practice.'
 }
 
 Produce 6 distinct, high-impact engineering problem statements that:
 1. Solve genuine, valuable real-world problems top-tier companies (${targetCompanies}) actually hit in production (naive baseline vs. structured candidate pipeline with quantifiable metrics).
-2. Directly compound on the engineer's foundation into senior-level portfolio case studies strong enough to defend in staff/senior AI Engineer interviews and put on a resume.
+2. Directly compound on the engineer's foundation into staff/senior-level engineering case studies with real reproducible benchmarks.
 3. Are fully reproducible in Python / SQL using synthetic or public fixtures on free compute (GitHub Actions CPU or Google Colab).
-4. Include an exact "resumeBullet" ready for a senior resume and an "interviewDefense" story script.
+4. Include a concise, quantifiable "resumeBullet" and an exact "benchmarkMetric" (NO theatrical interview story scripts or roleplay fluff).
 
 Return ONLY a fenced \`\`\`json block:
 \`\`\`json
@@ -1739,20 +1744,15 @@ Return ONLY a fenced \`\`\`json block:
   "problems": [
     {
       "title": "Sharp engineering problem statement (max 130 chars)",
-      "anonymizedSummary": "2-sentence explanation of the production failure mode and why naive pipelines fail.",
+      "anonymizedSummary": "2-sentence technical explanation of the production failure mode, root cause, and why naive implementations break.",
       "genericDirection": "Baseline vs. Candidate architecture + measurable benchmark metrics (e.g. F1, recall@k, latency, cost reduction).",
       "baselineVsSolution": {
         "baseline": "1-sentence naive implementation that breaks in production",
         "candidate": "1-sentence robust candidate architecture pattern"
       },
+      "benchmarkMetric": "Exact quantitative benchmark metric target (e.g. F1 >= 0.92, p95 latency <= 120ms, peak memory < 250MB)",
       "resumeBullet": "Quantifiable Senior AI Engineer resume bullet: Designed and benchmarked X, reducing Y by Z% while maintaining W (verified via CI pipeline).",
-      "interviewDefense": {
-        "hook": "Why naive approaches collapse in production",
-        "tradeoff": "Why we chose this architecture instead of heavier models or brute force",
-        "benchmarkMetric": "The exact quantitative metric verified in CI/Colab"
-      },
       "targetCompanies": ["Anthropic", "Stripe", "Databricks"],
-      "careerRelevance": "Why this project wins in senior AI system design rounds.",
       "learningFocus": "Core systems/ML technique mastered (<= 160 chars).",
       "stackTags": ["langgraph", "rag-evaluation", "duckdb"],
       "suggestedLibraries": ["pymupdf", "duckdb", "pydantic"]

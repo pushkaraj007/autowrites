@@ -52,6 +52,8 @@ export interface CareerAdvisorMeta {
 
 interface ProblemsRadarViewProps {
   problems: ProblemCandidate[];
+  levelUpProblems?: ProblemCandidate[];
+  discoverProblems?: ProblemCandidate[];
   hiddenBelowThreshold: ProblemCandidate[];
   filteredOut: FilteredOutItem[];
   savedProblems: ProblemCandidate[];
@@ -114,6 +116,8 @@ const TIER_META: Record<
 
 export default function ProblemsRadarView({
   problems,
+  levelUpProblems,
+  discoverProblems,
   hiddenBelowThreshold,
   filteredOut,
   savedProblems,
@@ -155,10 +159,8 @@ export default function ProblemsRadarView({
     'Financial & Structured Document Intelligence',
     'LangGraph & Stateful Multi-Agent Systems',
   ]);
-  const [customGoal, setCustomGoal] = useState('');
-
-  // Discover Mode State
-  const [searchQuery, setSearchQuery] = useState('');
+  const [levelUpSearchQuery, setLevelUpSearchQuery] = useState('');
+  const [discoverSearchQuery, setDiscoverSearchQuery] = useState('');
   const [topicInput, setTopicInput] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [showFilteredAudit, setShowFilteredAudit] = useState(false);
@@ -177,7 +179,24 @@ export default function ProblemsRadarView({
 
   const activeTopics = scanConfig.topics || [];
   const savedIdSet = useMemo(() => new Set(savedProblems.map((p) => p.id)), [savedProblems]);
-  const displayedProblems = listView === 'saved' ? savedProblems : problems;
+
+  const displayedProblems = useMemo(() => {
+    if (listView === 'saved') {
+      const modeSaved = savedProblems.filter((p) => {
+        if (radarMode === 'levelup') {
+          return p.discoveryMode === 'career_advisor';
+        }
+        return p.discoveryMode !== 'career_advisor';
+      });
+      return modeSaved;
+    }
+
+    if (radarMode === 'levelup') {
+      return levelUpProblems && levelUpProblems.length > 0 ? levelUpProblems : [];
+    } else {
+      return discoverProblems && discoverProblems.length > 0 ? discoverProblems : [];
+    }
+  }, [listView, savedProblems, radarMode, levelUpProblems, discoverProblems]);
 
   const toggleDomain = (label: string) => {
     setSelectedDomains((prev) =>
@@ -187,18 +206,19 @@ export default function ProblemsRadarView({
     );
   };
 
-  const handleRunLevelUpScan = async () => {
+  const handleRunLevelUpScan = async (overrideQuery?: string) => {
     if (!onScanCareerAdvisor) {
       onNotify('Level-Up Advisor service not available.', 'error');
       return;
     }
-    if (selectedDomains.length === 0 && !customGoal.trim()) {
-      onNotify('Select at least one domain focus or type a career goal.', 'info');
+    const queryToUse = (overrideQuery ?? levelUpSearchQuery).trim();
+    if (selectedDomains.length === 0 && !queryToUse) {
+      onNotify('Select at least one domain focus or enter a challenge topic.', 'info');
       return;
     }
     await onScanCareerAdvisor({
       domainFocus: selectedDomains,
-      customGoal: customGoal.trim() || undefined,
+      customGoal: queryToUse || undefined,
     });
   };
 
@@ -320,9 +340,7 @@ export default function ProblemsRadarView({
     const tierInfo = TIER_META[tierKey];
     const TierIcon = tierInfo.icon;
     const isResearch = problem.signalKind === 'research_signal';
-    const isLevelUp = Boolean(
-      problem.careerRelevance || problem.learningFocus || problem.resumeBullet,
-    );
+    const isLevelUp = problem.discoveryMode === 'career_advisor';
 
     return (
       <article
@@ -401,16 +419,35 @@ export default function ProblemsRadarView({
           ) : null}
         </div>
 
-        {/* The Career & Interview Defense Pack */}
+        {/* Engineering Proof & Benchmark Target */}
         {isLevelUp && (
-          <div className="rounded-[6px] border border-[var(--accent)]/30 bg-[var(--accent-soft)]/10 p-4 space-y-3">
+          <div className="rounded-[6px] border border-[var(--accent)]/30 bg-[var(--surface)] p-3.5 space-y-2.5">
+            {/* Target Benchmark KPI & Technical Focus */}
+            {(problem.interviewDefense?.benchmarkMetric || problem.learningFocus) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-mono">
+                {problem.interviewDefense?.benchmarkMetric && (
+                  <div className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                    <span className="text-[var(--muted)]">Target Benchmark KPI:</span>
+                    <strong className="bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                      {problem.interviewDefense.benchmarkMetric}
+                    </strong>
+                  </div>
+                )}
+                {problem.learningFocus && (
+                  <div className="text-[var(--muted)]">
+                    Focus: <span className="text-[var(--fg)]">{problem.learningFocus}</span>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Resume Bullet Point with 1-Click Copy */}
             {problem.resumeBullet && (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--accent-text)] font-semibold flex items-center gap-1.5">
-                    <Briefcase className="w-3.5 h-3.5" />
-                    <span>Senior AI Engineer Resume Bullet</span>
+                  <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted)] font-semibold flex items-center gap-1.5">
+                    <Briefcase className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Engineering Resume Bullet</span>
                   </span>
                   <button
                     type="button"
@@ -418,7 +455,7 @@ export default function ProblemsRadarView({
                     className="cursor-pointer font-mono text-[11px] text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
                   >
                     <Copy className="w-3 h-3" />
-                    <span>Copy Bullet</span>
+                    <span>Copy</span>
                   </button>
                 </div>
                 <div className="font-sans text-[13px] text-[var(--fg)] bg-[var(--bg)] border border-[var(--border)] rounded-[5px] p-2.5 leading-relaxed break-words">
@@ -426,69 +463,6 @@ export default function ProblemsRadarView({
                 </div>
               </div>
             )}
-
-            {/* Why This Gets You Hired */}
-            {problem.careerRelevance && (
-              <div className="text-[12.5px] space-y-1">
-                <span className="font-mono text-[11px] uppercase tracking-wider text-[var(--muted)] font-medium">
-                  Interview Defense &amp; System Design Impact:
-                </span>
-                <p className="font-sans text-[var(--fg)] leading-relaxed">
-                  {problem.careerRelevance}
-                </p>
-              </div>
-            )}
-
-            {/* Expandable Interview Speaking Defense */}
-            {problem.interviewDefense && (
-              <div className="border-t border-[var(--border)]/60 pt-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setExpandedDefenseIds((prev) => ({
-                      ...prev,
-                      [problem.id]: !prev[problem.id],
-                    }))
-                  }
-                  className="cursor-pointer font-mono text-[11.5px] text-[var(--accent-text)] hover:underline inline-flex items-center gap-1"
-                >
-                  <span>
-                    {defenseOpen
-                      ? 'Hide Interview Speaking Story'
-                      : 'Show Interview Speaking Story ("How to explain this to hiring managers")'}
-                  </span>
-                  {defenseOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-
-                {defenseOpen && (
-                  <div className="mt-2.5 p-3 rounded-[5px] bg-[var(--bg)] border border-[var(--border)] space-y-2 text-[12.5px] font-sans">
-                    <div>
-                      <strong className="text-[var(--fg)] font-medium block text-[11.5px] font-mono uppercase text-[var(--accent-text)]">
-                        The Production Hook:
-                      </strong>
-                      <span className="text-[var(--muted)]">{problem.interviewDefense.hook}</span>
-                    </div>
-                    <div>
-                      <strong className="text-[var(--fg)] font-medium block text-[11.5px] font-mono uppercase text-[var(--accent-text)]">
-                        The Architectural Trade-Off:
-                      </strong>
-                      <span className="text-[var(--muted)]">
-                        {problem.interviewDefense.tradeoff}
-                      </span>
-                    </div>
-                    <div>
-                      <strong className="text-[var(--fg)] font-medium block text-[11.5px] font-mono uppercase text-[var(--accent-text)]">
-                        The Verified Benchmark Metric:
-                      </strong>
-                      <span className="font-mono text-[12px] text-emerald-700 dark:text-emerald-400 font-semibold">
-                        {problem.interviewDefense.benchmarkMetric}
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* Core Skill */}
             {problem.learningFocus && (
               <div className="pt-1 flex items-start gap-1.5 text-[12px] font-sans border-t border-[var(--border)]/40">
@@ -733,7 +707,7 @@ export default function ProblemsRadarView({
                   </span>
                 </div>
                 <h3 className="font-serif text-[22px] font-medium text-[var(--fg)]">
-                  Turn Production Bottlenecks into Defensible Interview Proof
+                  Turn Production Bottlenecks into Verifiable Technical Benchmarks
                 </h3>
                 <p className="font-sans text-[13.5px] text-[var(--muted)] leading-relaxed">
                   {careerProfile.experienceSummary}
@@ -976,24 +950,28 @@ export default function ProblemsRadarView({
               </div>
             </div>
 
-            {/* Custom Career Goal & Scan Action */}
+            {/* Level-Up Search Engine Bar */}
             <div className="space-y-1.5 pt-2">
-              <label className="block font-mono text-[11.5px] text-[var(--muted)]">
-                Specific Target Topic or Challenge (Optional):
+              <label className="block font-mono text-[11.5px] text-[var(--accent-text)] font-semibold flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                <span>Search Level-Up Challenges &amp; Benchmarks (Grounded with Gemini Search):</span>
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={customGoal}
-                  onChange={(e) => setCustomGoal(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !scanningCareerAdvisor) {
-                      void handleRunLevelUpScan();
-                    }
-                  }}
-                  placeholder="e.g. Multi-column financial PDF table extraction, LangGraph cyclic state recovery, Text-to-SQL schema routing…"
-                  className="flex-1 min-h-[44px] px-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
-                />
+                <div className="relative flex-1">
+                  <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
+                  <input
+                    type="text"
+                    value={levelUpSearchQuery}
+                    onChange={(e) => setLevelUpSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !scanningCareerAdvisor) {
+                        void handleRunLevelUpScan();
+                      }
+                    }}
+                    placeholder="Search engineering challenge (e.g. Multi-column financial PDF table extraction, LangGraph cyclic recovery, Text-to-SQL schema routing)…"
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
                 <button
                   type="button"
                   onClick={() => void handleRunLevelUpScan()}
@@ -1008,7 +986,7 @@ export default function ProblemsRadarView({
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4 text-amber-500" />
-                      <span>Recommend Level-Up Problems</span>
+                      <span>Search Level-Up Problems</span>
                     </>
                   )}
                 </button>
@@ -1098,11 +1076,11 @@ export default function ProblemsRadarView({
                 <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]" />
                 <input
                   type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={discoverSearchQuery}
+                  onChange={(e) => setDiscoverSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !scanning) {
-                      void onScanProblems(searchQuery);
+                      void onScanProblems(discoverSearchQuery, true);
                     }
                   }}
                   placeholder="Filter or search practitioner problems across Reddit, HN, GitHub, and arXiv…"
@@ -1112,7 +1090,7 @@ export default function ProblemsRadarView({
 
               <button
                 type="button"
-                onClick={() => void onScanProblems(searchQuery, true)}
+                onClick={() => void onScanProblems(discoverSearchQuery, true)}
                 disabled={scanning}
                 className="cursor-pointer min-h-[44px] px-5 py-2 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 disabled:opacity-50 rounded-[6px] font-sans text-[13.5px] font-medium inline-flex items-center justify-center gap-2 shrink-0 transition-opacity"
               >
@@ -1124,7 +1102,7 @@ export default function ProblemsRadarView({
                 ) : (
                   <>
                     <Search className="w-4 h-4" />
-                    <span>Scan Problems</span>
+                    <span>Scan Communities</span>
                   </>
                 )}
               </button>
@@ -1318,7 +1296,7 @@ export default function ProblemsRadarView({
                 : 'text-[var(--muted)] hover:text-[var(--fg)]'
             }`}
           >
-            Ranked Problems ({problems.length})
+            {radarMode === 'levelup' ? 'Curated Level-Up Problems' : 'Ranked Discover Problems'} ({displayedProblems.length})
           </button>
           <button
             type="button"
@@ -1346,7 +1324,7 @@ export default function ProblemsRadarView({
           </p>
           <p className="font-sans text-[13px] text-[var(--muted)] max-w-lg mx-auto">
             {radarMode === 'levelup'
-              ? 'Every problem statement includes an interview speaking defense script and resume bullet point ready for your portfolio.'
+              ? 'Every problem includes architectural trade-offs, measurable benchmark targets, and reproducible test suites ready for your engineering portfolio.'
               : 'Pulls verified practitioner discussions and benchmarks from Reddit, Hacker News, GitHub, and arXiv.'}
           </p>
         </div>

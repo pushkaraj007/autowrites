@@ -1282,9 +1282,6 @@ export function computeLabBundleHash(
     includeFileUploadHelper: Boolean(session.includeFileUploadHelper),
     packages,
     repro: {
-      hardware: session.reproMetadata?.hardware || '',
-      runtime: session.reproMetadata?.runtime || '',
-      pythonVersion: session.reproMetadata?.pythonVersion || '',
       datasetSource: session.reproMetadata?.datasetSource || '',
       databaseSource: session.reproMetadata?.databaseSource || '',
       randomSeed: session.reproMetadata?.randomSeed || '',

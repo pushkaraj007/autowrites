@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   ChevronDown,
   ChevronUp,
   Code2,
+  Copy,
   ExternalLink,
   FileEdit,
   Globe,
+  Layers,
   Loader2,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
+  Terminal,
   Trash2,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   LabChatMode,
@@ -57,6 +63,48 @@ interface LabChatbotPanelProps {
   generatingNotebook?: boolean;
 }
 
+function extractCodeBlocksFromMarkdown(text: string): Array<{
+  title: string;
+  code: string;
+  language: 'python' | 'sql' | 'javascript';
+  runtimeTarget: LabRuntimeTier;
+}> {
+  const blocks: Array<{
+    title: string;
+    code: string;
+    language: 'python' | 'sql' | 'javascript';
+    runtimeTarget: LabRuntimeTier;
+  }> = [];
+  const regex = /```(python|py|sql|javascript|js)?\n([\s\S]*?)```/g;
+  let match;
+  let idx = 1;
+  while ((match = regex.exec(text)) !== null) {
+    const rawLang = (match[1] || 'python').toLowerCase();
+    const lang: 'python' | 'sql' | 'javascript' =
+      rawLang === 'sql'
+        ? 'sql'
+        : rawLang === 'javascript' || rawLang === 'js'
+          ? 'javascript'
+          : 'python';
+    const code = match[2].trim();
+    if (code.length > 25) {
+      const firstLine = code.split('\n')[0].trim();
+      const title =
+        firstLine.startsWith('#') || firstLine.startsWith('//')
+          ? firstLine.replace(/^[#\s/]+/, '').trim() || `Experiment Cell ${idx}`
+          : `Experiment Cell ${idx}`;
+      blocks.push({
+        title,
+        code,
+        language: lang,
+        runtimeTarget: lang === 'python' ? 'github_actions_cpu' : 'browser_quick',
+      });
+      idx++;
+    }
+  }
+  return blocks;
+}
+
 export default function LabChatbotPanel({
   session,
   mode,
@@ -82,6 +130,7 @@ export default function LabChatbotPanel({
 }: LabChatbotPanelProps) {
   const [input, setInput] = useState('');
   const [showContextPack, setShowContextPack] = useState(false);
+  const [copiedCellKey, setCopiedCellKey] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -111,8 +160,6 @@ export default function LabChatbotPanel({
     [session.problemRef?.sources, excludedSet],
   );
 
-  const runHistoryCount = session.runHistory?.length || 0;
-
   const latestErrors = useMemo(() => {
     const errs: string[] = [];
     for (const c of session.cells) {
@@ -126,9 +173,9 @@ export default function LabChatbotPanel({
       }
     }
     if (session.actionsRun?.lastError) {
-      errs.push(`GitHub Actions: ${session.actionsRun.lastError}`);
+      errs.push(`GitHub Actions: ${session.actionsRun.lastError.slice(0, 140)}`);
     }
-    return Array.from(new Set(errs)).slice(0, 4);
+    return Array.from(new Set(errs)).slice(0, 3);
   }, [session.cells, session.runHistory, session.actionsRun]);
 
   const starterPrompts = useMemo(() => {
@@ -137,11 +184,38 @@ export default function LabChatbotPanel({
         ? session.suggestedLibraries.slice(0, 3).join(', ')
         : 'standard Python libraries';
     return [
-      'Compare the top 2 architectural approaches for this problem, list failure modes, and propose a fair baseline vs. candidate.',
-      `Write a complete runnable Python benchmark using ${libs} with synthetic inputs that prints [LAB_RESULT_JSON] metrics.`,
-      'What edge cases, privacy/security pitfalls, or false-positive traps should we measure before trusting this solution?',
+      {
+        icon: Zap,
+        label: 'Baseline vs Candidate',
+        desc: 'Compare architectural approaches, identify failure modes, and define baseline vs candidate.',
+        prompt:
+          'Compare the top 2 architectural approaches for this problem, list concrete failure modes, and propose a fair baseline vs. candidate evaluation.',
+      },
+      {
+        icon: Code2,
+        label: 'Runnable Benchmark',
+        desc: `Write runnable Python benchmark using ${libs} with synthetic inputs logging [LAB_RESULT_JSON].`,
+        prompt: `Write a complete runnable Python benchmark using ${libs} with synthetic inputs that prints [LAB_RESULT_JSON] metrics.`,
+      },
+      {
+        icon: AlertCircle,
+        label: 'Edge Cases & Traps',
+        desc: 'Analyze non-obvious production failure modes, false-positive traps, and resource limits.',
+        prompt:
+          'What edge cases, privacy/security pitfalls, memory bottlenecks, or false-positive traps should we measure before trusting this solution?',
+      },
     ];
   }, [session.suggestedLibraries]);
+
+  const handleCopyCode = async (code: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCellKey(key);
+      setTimeout(() => setCopiedCellKey(null), 2000);
+    } catch {
+      // Fallback
+    }
+  };
 
   const handleSubmit = async () => {
     const text = input.trim();
@@ -343,31 +417,66 @@ export default function LabChatbotPanel({
         )}
       </section>
 
+      {/* Quick Error Debugger Strip (If any execution errors exist) */}
+      {latestErrors.length > 0 && (
+        <div className="border border-red-500/30 bg-red-500/5 rounded-[6px] p-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+            <span className="font-mono text-[11.5px] text-red-600 dark:text-red-400 truncate">
+              Recent Error: {latestErrors[0]}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={sending}
+            onClick={() => {
+              void onSendMessage(
+                `We encountered this execution error: "${latestErrors[0]}". Please analyze the root cause in the libraries/environment, and provide a corrected, runnable code block to fix it.`,
+                'code',
+              );
+            }}
+            className="cursor-pointer px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 rounded-[4px] font-sans text-[11.5px] font-medium inline-flex items-center gap-1 shrink-0"
+          >
+            <Sparkles className="w-3 h-3" />
+            <span>Fix Error with Gemini</span>
+          </button>
+        </div>
+      )}
+
       {/* Conversation Stream */}
-      <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-4 space-y-4 min-h-[320px]">
+      <section className="border border-[var(--border)] bg-[var(--surface)] rounded-[8px] p-4 space-y-4 min-h-[340px]">
         {session.chatHistory.length === 0 ? (
-          <div className="space-y-3 py-4">
+          <div className="space-y-4 py-4">
             <div className="flex items-center gap-2 font-sans text-[14px] font-medium text-[var(--fg)]">
               <Sparkles className="w-4 h-4 text-[var(--accent)]" />
-              <span>Grounded exclusively in this Lab&apos;s problem, sources, code, and metrics.</span>
+              <span>Grounded exclusively in this Lab&apos;s problem, code, and benchmark targets.</span>
             </div>
             <p className="font-sans text-[13px] text-[var(--muted)]">
-              Brainstorm architecture on Flash-Lite, click a starter prompt below, or hit Build Full Working Codebase above to generate runnable Python scripts for Step 3.
+              Brainstorm architectural trade-offs, draft reproducible benchmarks, or analyze edge cases. Any code suggested here can be added directly to your Step 3 experiment cells with 1 click.
             </p>
-            <div className="grid grid-cols-1 gap-2 pt-1">
-              {starterPrompts.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  disabled={sending}
-                  onClick={() => {
-                    if (!sending) void onSendMessage(prompt);
-                  }}
-                  className="cursor-pointer text-left px-3 py-2.5 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] disabled:opacity-50 rounded-[5px] font-sans text-[13px] text-[var(--fg)] transition-colors"
-                >
-                  {prompt}
-                </button>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+              {starterPrompts.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => {
+                      if (!sending) void onSendMessage(item.prompt);
+                    }}
+                    className="cursor-pointer text-left p-3 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] disabled:opacity-50 rounded-[6px] space-y-1 transition-colors"
+                  >
+                    <div className="flex items-center gap-1.5 font-sans text-[13px] font-medium text-[var(--fg)]">
+                      <Icon className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                      <span>{item.label}</span>
+                    </div>
+                    <div className="font-sans text-[11.5px] text-[var(--muted)] leading-relaxed">
+                      {item.desc}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ) : (
@@ -383,21 +492,31 @@ export default function LabChatbotPanel({
                 (c) => !removedSet.has(c.url.trim().toLowerCase()),
               );
 
+              // Extract any runnable code blocks directly from the text if suggestedCells wasn't populated
+              const detectedBlocks =
+                msg.suggestedCells && msg.suggestedCells.length > 0
+                  ? msg.suggestedCells
+                  : extractCodeBlocksFromMarkdown(msg.text);
+
               return (
                 <div
                   key={msg.id}
-                  className={`rounded-[6px] p-3.5 space-y-2.5 min-w-0 ${
+                  className={`rounded-[7px] p-4 space-y-3 min-w-0 ${
                     msg.role === 'user'
-                      ? 'bg-[var(--surface-alt)] border border-[var(--border)] ml-4 sm:ml-10'
+                      ? 'bg-[var(--surface-alt)] border border-[var(--border)] ml-4 sm:ml-12'
                       : 'bg-[var(--bg)] border border-[var(--border)]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--muted)]">
-                    <span className="uppercase tracking-wider">
-                      {msg.role === 'user' ? 'You' : `Lab Partner · ${msg.mode}`}
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[var(--muted)] border-b border-[var(--border)]/50 pb-2">
+                    <span className="uppercase tracking-wider font-semibold text-[var(--fg)]">
+                      {msg.role === 'user' ? 'You' : `Lab Research Partner · ${msg.mode}`}
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
-                      {msg.modelUsed && <span>{msg.modelUsed}</span>}
+                      {msg.modelUsed && (
+                        <span className="px-1.5 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[var(--muted)]">
+                          {msg.modelUsed}
+                        </span>
+                      )}
                       {msg.fallbackNotice && (
                         <span className="text-amber-700 dark:text-amber-400">
                           · {msg.fallbackNotice}
@@ -408,7 +527,7 @@ export default function LabChatbotPanel({
 
                   <div className="min-w-0 overflow-x-auto text-[14px]">
                     {msg.role === 'user' ? (
-                      <p className="font-sans text-[13.5px] text-[var(--fg)] whitespace-pre-wrap break-words">
+                      <p className="font-sans text-[13.5px] text-[var(--fg)] whitespace-pre-wrap break-words leading-relaxed">
                         {msg.text}
                       </p>
                     ) : (
@@ -416,36 +535,74 @@ export default function LabChatbotPanel({
                     )}
                   </div>
 
-                  {/* Suggested Code Cells -> Add to Step 3 (Run) */}
-                  {msg.suggestedCells && msg.suggestedCells.length > 0 && (
-                    <div className="border-t border-[var(--border)] pt-2.5 space-y-2">
-                      {msg.suggestedCells.map((cell, idx) => (
-                        <div
-                          key={`${msg.id}_cell_${idx}`}
-                          className="border border-[var(--border)] bg-[var(--surface)] rounded-[5px] p-2.5 flex flex-wrap items-center justify-between gap-2"
-                        >
-                          <div className="min-w-0 flex items-center gap-2">
-                            <Code2 className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                            <div className="min-w-0">
-                              <div className="font-sans text-[12.5px] font-medium text-[var(--fg)] truncate">
-                                {cell.title}
+                  {/* Runnable Code Blocks -> 1-Click Add to Step 3 Experiment Cells */}
+                  {detectedBlocks.length > 0 && msg.role === 'assistant' && (
+                    <div className="border-t border-[var(--border)] pt-3 space-y-2.5">
+                      <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--muted)] font-semibold flex items-center gap-1.5">
+                        <Terminal className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                        <span>Runnable Code Cells ({detectedBlocks.length})</span>
+                      </div>
+                      {detectedBlocks.map((cell, idx) => {
+                        const cellKey = `${msg.id}_cell_${idx}`;
+                        const isCopied = copiedCellKey === cellKey;
+                        return (
+                          <div
+                            key={cellKey}
+                            className="border border-[var(--border)] bg-[var(--surface)] rounded-[6px] p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs"
+                          >
+                            <div className="min-w-0 flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-[4px] bg-[var(--accent)]/10 text-[var(--accent-text)] flex items-center justify-center shrink-0">
+                                <Code2 className="w-4 h-4" />
                               </div>
-                              <div className="font-mono text-[11px] text-[var(--muted)]">
-                                {cell.language} · {cell.runtimeTarget} ·{' '}
-                                {cell.code.split('\n').length} lines
+                              <div className="min-w-0">
+                                <div className="font-sans text-[13px] font-semibold text-[var(--fg)] truncate">
+                                  {cell.title}
+                                </div>
+                                <div className="font-mono text-[11px] text-[var(--muted)]">
+                                  {cell.language} · {cell.runtimeTarget} ·{' '}
+                                  {cell.code.split('\n').length} lines
+                                </div>
                               </div>
                             </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyCode(cell.code, cellKey)}
+                                className="cursor-pointer min-h-[36px] px-2.5 py-1.5 border border-[var(--border)] bg-[var(--bg)] hover:border-[var(--accent)] rounded-[5px] font-mono text-[11px] text-[var(--fg)] inline-flex items-center gap-1 transition-colors"
+                              >
+                                {isCopied ? (
+                                  <>
+                                    <Check className="w-3 h-3 text-[var(--accent)]" />
+                                    <span className="text-[var(--accent-text)] font-semibold">
+                                      Copied
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="w-3 h-3 text-[var(--muted)]" />
+                                    <span>Copy</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAddSuggestedCell({
+                                    title: cell.title,
+                                    language: cell.language,
+                                    runtimeTarget: cell.runtimeTarget,
+                                    code: cell.code,
+                                  })
+                                }
+                                className="cursor-pointer min-h-[36px] px-3.5 py-1.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[5px] font-sans text-[12px] font-medium inline-flex items-center gap-1.5 shadow-xs"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>+ Add to Step 3 Cells</span>
+                              </button>
+                            </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => onAddSuggestedCell(cell)}
-                            className="cursor-pointer min-h-[40px] px-3 py-1.5 bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 rounded-[5px] font-sans text-[12.5px] font-medium inline-flex items-center gap-1.5 shrink-0"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Add to Step 3 (Run)</span>
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
 
@@ -460,7 +617,7 @@ export default function LabChatbotPanel({
                         type="button"
                         disabled={Boolean(msg.draftPatch.applied)}
                         onClick={() => onApplyDraftPatch(msg.id, msg.draftPatch!)}
-                        className="cursor-pointer min-h-[40px] px-3 py-1.5 border border-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent-soft)] disabled:opacity-50 rounded-[5px] font-sans text-[12.5px] font-medium inline-flex items-center gap-1.5"
+                        className="cursor-pointer min-h-[36px] px-3 py-1.5 border border-[var(--accent)] text-[var(--accent-text)] hover:bg-[var(--accent-soft)] disabled:opacity-50 rounded-[5px] font-sans text-[12px] font-medium inline-flex items-center gap-1.5"
                       >
                         {msg.draftPatch.applied ? (
                           <>
@@ -477,8 +634,8 @@ export default function LabChatbotPanel({
                   {/* Clickable Next-Step Suggestions */}
                   {msg.role === 'assistant' && msg.suggestions && msg.suggestions.length > 0 && (
                     <div className="border-t border-[var(--border)] pt-2.5 space-y-1.5">
-                      <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--muted)]">
-                        Suggested Next Steps
+                      <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--muted)] font-semibold">
+                        Suggested Next Actions
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {msg.suggestions.map((suggestion) => (
@@ -487,7 +644,7 @@ export default function LabChatbotPanel({
                             type="button"
                             disabled={sending}
                             onClick={() => void onSendMessage(suggestion)}
-                            className="cursor-pointer text-left px-2.5 py-1.5 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] disabled:opacity-50 rounded-[4px] font-sans text-[12px] text-[var(--fg)]"
+                            className="cursor-pointer text-left px-2.5 py-1.5 border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] disabled:opacity-50 rounded-[4px] font-sans text-[12px] text-[var(--fg)] transition-colors"
                           >
                             {suggestion}
                           </button>
@@ -496,11 +653,11 @@ export default function LabChatbotPanel({
                     </div>
                   )}
 
-                  {/* Removable Allowlisted Citations */}
+                  {/* Allowlisted Citations */}
                   {visibleCitations.length > 0 && (
                     <div className="border-t border-[var(--border)] pt-2 space-y-1.5">
                       <div className="font-mono text-[10.5px] uppercase tracking-wider text-[var(--muted)]">
-                        Sources Checked ({visibleCitations.length}) — click × to remove from Lab context
+                        Verified Sources ({visibleCitations.length})
                       </div>
                       <ul className="space-y-1">
                         {visibleCitations.map((cit) => (
@@ -523,7 +680,7 @@ export default function LabChatbotPanel({
                             <button
                               type="button"
                               onClick={() => onRemoveCitation(msg.id, cit.url)}
-                              title="Remove source"
+                              title="Remove source from Lab context"
                               className="cursor-pointer shrink-0 px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted)] hover:text-red-600 dark:hover:text-red-400"
                             >
                               × Remove
@@ -541,7 +698,7 @@ export default function LabChatbotPanel({
         )}
 
         {chatError && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[5px] border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-[12.5px] text-rose-700 dark:text-rose-300">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-[12.5px] text-rose-700 dark:text-rose-300">
             <span className="font-sans break-words">{chatError}</span>
             {onRetryLastMessage && (
               <button
@@ -556,13 +713,16 @@ export default function LabChatbotPanel({
           </div>
         )}
 
-        {/* Composer */}
-        <div className="border-t border-[var(--border)] pt-3 space-y-2">
+        {/* Modern Composer */}
+        <div className="border-t border-[var(--border)] pt-3.5 space-y-2">
           <textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void handleSubmit();
+              } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                 e.preventDefault();
                 void handleSubmit();
               }
@@ -570,22 +730,22 @@ export default function LabChatbotPanel({
             rows={3}
             placeholder={
               mode === 'code'
-                ? 'Describe the Python benchmark, dataset, or library test to generate for Step 3…'
+                ? 'Describe the Python benchmark, dataset fixture, or library evaluation to generate for Step 3…'
                 : mode === 'coedit'
-                  ? 'Ask to tighten a section, add a trade-off table, or format measured findings…'
-                  : 'Brainstorm approaches, challenge assumptions, or plan the experiment…'
+                  ? 'Ask to tighten a technical section, add a trade-off comparison, or format measured findings…'
+                  : 'Brainstorm approaches, challenge assumptions, or plan the benchmark experiment…'
             }
-            className="w-full px-3 py-2.5 bg-[var(--bg)] border border-[var(--border)] rounded-[5px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)]"
+            className="w-full px-3.5 py-2.5 bg-[var(--bg)] border border-[var(--border)] rounded-[6px] font-sans text-[13.5px] text-[var(--fg)] focus:outline-none focus:border-[var(--accent)] leading-relaxed"
           />
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[11px] text-[var(--muted)]">
-              Ctrl/⌘ + Enter to send
+              Enter to send · Shift + Enter for new line
             </span>
             <button
               type="button"
               onClick={() => void handleSubmit()}
               disabled={sending || !input.trim()}
-              className="cursor-pointer min-h-[44px] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 rounded-[5px] font-sans text-[13.5px] font-medium inline-flex items-center gap-2"
+              className="cursor-pointer min-h-[42px] px-5 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-45 rounded-[6px] font-sans text-[13px] font-medium inline-flex items-center gap-2 shadow-xs"
             >
               {sending ? (
                 <>

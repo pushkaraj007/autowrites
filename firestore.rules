@@ -350,7 +350,7 @@ service cloud.firestore {
         && ghData.keys().hasAll(['owner', 'repo', 'branch', 'folderPath', 'repoFolderUrl', 'colabGithubUrl'])
         && ghData.keys().hasOnly([
           'owner', 'repo', 'branch', 'folderPath', 'repoFolderUrl', 'colabGithubUrl',
-          'lastCommitSha', 'lastPushedAt', 'safetyScanPassedAt'
+          'lastCommitSha', 'lastPushedAt', 'safetyScanPassedAt', 'lastPushedHash', 'lastCommitMessage'
         ])
         && ghData.owner is string && ghData.owner.size() >= 1 && ghData.owner.size() <= 100
         && ghData.repo is string && ghData.repo.size() >= 1 && ghData.repo.size() <= 120
@@ -360,7 +360,9 @@ service cloud.firestore {
         && ghData.colabGithubUrl is string && ghData.colabGithubUrl.size() <= 340 && ghData.colabGithubUrl.matches('^https://colab\\.research\\.google\\.com/github/.*')
         && (!('lastCommitSha' in ghData) || (ghData.lastCommitSha is string && ghData.lastCommitSha.size() <= 64))
         && (!('lastPushedAt' in ghData) || isValidDateString(ghData.lastPushedAt))
-        && (!('safetyScanPassedAt' in ghData) || isValidDateString(ghData.safetyScanPassedAt));
+        && (!('safetyScanPassedAt' in ghData) || isValidDateString(ghData.safetyScanPassedAt))
+        && (!('lastPushedHash' in ghData) || (ghData.lastPushedHash is string && ghData.lastPushedHash.size() <= 120))
+        && (!('lastCommitMessage' in ghData) || (ghData.lastCommitMessage is string && ghData.lastCommitMessage.size() <= 400));
     }
 
     function isValidLabReproMetadata(repro) {
@@ -406,7 +408,8 @@ service cloud.firestore {
         && runData.keys().hasAll(['owner', 'repo', 'branch', 'workflowFile', 'status'])
         && runData.keys().hasOnly([
           'owner', 'repo', 'branch', 'workflowFile', 'status',
-          'runId', 'runUrl', 'conclusion', 'triggeredAt', 'completedAt', 'metricsPulledAt', 'lastError'
+          'runId', 'runUrl', 'conclusion', 'triggeredAt', 'completedAt', 'metricsPulledAt', 'lastError',
+          'failedStepName', 'errorLogExcerpt'
         ])
         && runData.owner is string && runData.owner.size() >= 1 && runData.owner.size() <= 100
         && runData.repo is string && runData.repo.size() >= 1 && runData.repo.size() <= 120
@@ -419,7 +422,9 @@ service cloud.firestore {
         && (!('triggeredAt' in runData) || isValidDateString(runData.triggeredAt))
         && (!('completedAt' in runData) || isValidDateString(runData.completedAt))
         && (!('metricsPulledAt' in runData) || isValidDateString(runData.metricsPulledAt))
-        && (!('lastError' in runData) || (runData.lastError is string && runData.lastError.size() <= 300));
+        && (!('lastError' in runData) || (runData.lastError is string && runData.lastError.size() <= 1000))
+        && (!('failedStepName' in runData) || (runData.failedStepName is string && runData.failedStepName.size() <= 200))
+        && (!('errorLogExcerpt' in runData) || (runData.errorLogExcerpt is string && runData.errorLogExcerpt.size() <= 10000));
     }
 
     function isValidLabChatMessage(msg) {

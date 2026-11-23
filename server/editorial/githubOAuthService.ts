@@ -1002,8 +1002,9 @@ export async function pollLabActionsRun(params: {
   let failedStepName: string | undefined;
   let errorLogExcerpt: string | undefined;
   let lastError: string | undefined;
+  let steps: Array<{ name: string; status: string; conclusion?: string | null }> | undefined;
 
-  if (mappedStatus === 'failed' && run.id) {
+  if (run.id) {
     try {
       const jobsRes = await fetch(
         `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs/${run.id}/jobs`,
@@ -1015,50 +1016,63 @@ export async function pollLabActionsRun(params: {
           jobs?: Array<{
             id?: number;
             name?: string;
+            status?: string;
             conclusion?: string | null;
-            steps?: Array<{ name?: string; conclusion?: string | null }>;
+            steps?: Array<{ name?: string; status?: string; conclusion?: string | null }>;
           }>;
         };
-        const failedJob =
-          jobsJson.jobs?.find((j) => j.conclusion && j.conclusion !== 'success' && j.conclusion !== 'skipped') ||
-          jobsJson.jobs?.[0];
 
-        if (failedJob) {
-          const badStep = failedJob.steps?.find(
-            (s) => s.conclusion === 'failure' || s.conclusion === 'cancelled' || s.conclusion === 'timed_out',
-          );
-          failedStepName = (badStep?.name || failedJob.name || 'workflow job').slice(0, 140);
+        const primaryJob = jobsJson.jobs?.[0];
+        if (primaryJob?.steps && Array.isArray(primaryJob.steps)) {
+          steps = primaryJob.steps.map((s) => ({
+            name: String(s.name || '').slice(0, 80),
+            status: String(s.status || '').slice(0, 30),
+            conclusion: s.conclusion ? String(s.conclusion).slice(0, 30) : null,
+          }));
+        }
 
-          if (failedJob.id) {
-            // IMPORTANT: Do NOT auto-follow redirects with Authorization header to Azure Blob pre-signed log URL
-            const logApiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/jobs/${failedJob.id}/logs`;
-            const logInitRes = await fetch(logApiUrl, {
-              headers,
-              redirect: 'manual',
-              signal: AbortSignal.timeout(8000),
-            });
-            let rawLogText = '';
-            if (
-              (logInitRes.status === 301 ||
-                logInitRes.status === 302 ||
-                logInitRes.status === 307 ||
-                logInitRes.status === 308) &&
-              logInitRes.headers.get('location')
-            ) {
-              const signedUrl = logInitRes.headers.get('location')!;
-              if (/^https:\/\//i.test(signedUrl)) {
-                const signedRes = await fetch(signedUrl, { signal: AbortSignal.timeout(8000) });
-                if (signedRes.ok) {
-                  rawLogText = (await signedRes.text()).slice(-120000);
+        if (mappedStatus === 'failed') {
+          const failedJob =
+            jobsJson.jobs?.find((j) => j.conclusion && j.conclusion !== 'success' && j.conclusion !== 'skipped') ||
+            primaryJob;
+
+          if (failedJob) {
+            const badStep = failedJob.steps?.find(
+              (s) => s.conclusion === 'failure' || s.conclusion === 'cancelled' || s.conclusion === 'timed_out',
+            );
+            failedStepName = (badStep?.name || failedJob.name || 'workflow job').slice(0, 140);
+
+            if (failedJob.id) {
+              // IMPORTANT: Do NOT auto-follow redirects with Authorization header to Azure Blob pre-signed log URL
+              const logApiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/jobs/${failedJob.id}/logs`;
+              const logInitRes = await fetch(logApiUrl, {
+                headers,
+                redirect: 'manual',
+                signal: AbortSignal.timeout(8000),
+              });
+              let rawLogText = '';
+              if (
+                (logInitRes.status === 301 ||
+                  logInitRes.status === 302 ||
+                  logInitRes.status === 307 ||
+                  logInitRes.status === 308) &&
+                logInitRes.headers.get('location')
+              ) {
+                const signedUrl = logInitRes.headers.get('location')!;
+                if (/^https:\/\//i.test(signedUrl)) {
+                  const signedRes = await fetch(signedUrl, { signal: AbortSignal.timeout(8000) });
+                  if (signedRes.ok) {
+                    rawLogText = (await signedRes.text()).slice(-120000);
+                  }
                 }
+              } else if (logInitRes.ok) {
+                rawLogText = (await logInitRes.text()).slice(-120000);
               }
-            } else if (logInitRes.ok) {
-              rawLogText = (await logInitRes.text()).slice(-120000);
-            }
 
-            if (rawLogText) {
-              const cleaned = extractSanitizedFailureFromActionsLogs(rawLogText);
-              if (cleaned) errorLogExcerpt = cleaned;
+              if (rawLogText) {
+                const cleaned = extractSanitizedFailureFromActionsLogs(rawLogText);
+                if (cleaned) errorLogExcerpt = cleaned;
+              }
             }
           }
         }
@@ -1067,9 +1081,11 @@ export async function pollLabActionsRun(params: {
       // Non-fatal; fallback summary below still informs user
     }
 
-    lastError = failedStepName
-      ? `Workflow failed at step "${failedStepName}" (${conclusion || 'failure'}).`
-      : `Workflow concluded with "${conclusion || 'failure'}".`;
+    if (mappedStatus === 'failed') {
+      lastError = failedStepName
+        ? `Workflow failed at step "${failedStepName}" (${conclusion || 'failure'}).`
+        : `Workflow concluded with "${conclusion || 'failure'}".`;
+    }
   }
 
   return {
@@ -1081,6 +1097,7 @@ export async function pollLabActionsRun(params: {
     ...(failedStepName ? { failedStepName } : {}),
     ...(errorLogExcerpt ? { errorLogExcerpt } : {}),
     ...(lastError ? { lastError } : {}),
+    ...(steps && steps.length > 0 ? { steps } : {}),
   };
 }
 

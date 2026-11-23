@@ -137,6 +137,8 @@ export function AdminAutopilot({
   // Discover / Problem Radar state
   const [scanConfig, setScanConfig] = useState<ProblemRadarScanConfig>(DEFAULT_SCAN_CONFIG);
   const [problems, setProblems] = useState<ProblemCandidate[]>([]);
+  const [levelUpProblems, setLevelUpProblems] = useState<ProblemCandidate[]>([]);
+  const [discoverProblems, setDiscoverProblems] = useState<ProblemCandidate[]>([]);
   const [hiddenBelowThreshold, setHiddenBelowThreshold] = useState<ProblemCandidate[]>([]);
   const [filteredOut, setFilteredOut] = useState<FilteredOutItem[]>([]);
   const [savedProblems, setSavedProblems] = useState<ProblemCandidate[]>([]);
@@ -241,7 +243,12 @@ export function AdminAutopilot({
         void hydrateLabChatFromSubcollection(labs[0]);
       }
       if (probs.length > 0) {
-        setProblems(probs);
+        setLevelUpProblems(
+          probs.filter((p) => p.discoveryMode === 'career_advisor'),
+        );
+        setDiscoverProblems(
+          probs.filter((p) => p.discoveryMode !== 'career_advisor'),
+        );
       }
       void refreshWorkbenchStatus();
     })();
@@ -261,13 +268,12 @@ export function AdminAutopilot({
         query,
         forceRefresh,
       });
-      setProblems(res.problems);
+      setDiscoverProblems(res.problems);
       setHiddenBelowThreshold(res.hiddenBelowThreshold || []);
       setFilteredOut(res.filteredOut || []);
       setScanStats(res.stats);
-      setCareerAdvisorMeta(null);
       notify(
-        `Found ${res.problems.length} problems >= ${res.stats.minScoreThreshold}/100 (${res.stats.ruleFilteredCount + res.stats.modelFilteredCount} noise filtered).`,
+        `Found ${res.problems.length} community problems >= ${res.stats.minScoreThreshold}/100 (${res.stats.ruleFilteredCount + res.stats.modelFilteredCount} noise filtered).`,
         'success',
       );
       void refreshWorkbenchStatus();
@@ -288,10 +294,7 @@ export function AdminAutopilot({
         ...params,
         profile: careerProfile,
       });
-      setProblems(res.problems);
-      setHiddenBelowThreshold([]);
-      setFilteredOut([]);
-      setScanStats(null);
+      setLevelUpProblems(res.problems);
       setCareerAdvisorMeta({
         groundedUsed: res.groundedUsed,
         verifiedSourceCount: res.verifiedSourceCount,
@@ -299,7 +302,7 @@ export function AdminAutopilot({
         fallbackNotice: res.fallbackNotice,
       });
       notify(
-        `Curated ${res.problems.length} high-impact AI engineering problems${res.groundedUsed ? ` with ${res.verifiedSourceCount} verified search sources` : ''}.`,
+        `Curated ${res.problems.length} Level-Up engineering problems${res.groundedUsed ? ` with ${res.verifiedSourceCount} verified search sources` : ''}.`,
         'success',
       );
       void refreshWorkbenchStatus();
@@ -1281,6 +1284,8 @@ export function AdminAutopilot({
       {activeView === 'discover' && (
         <ProblemsRadarView
           problems={problems}
+          levelUpProblems={levelUpProblems}
+          discoverProblems={discoverProblems}
           hiddenBelowThreshold={hiddenBelowThreshold}
           filteredOut={filteredOut}
           savedProblems={savedProblems}

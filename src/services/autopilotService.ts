@@ -2172,6 +2172,7 @@ export async function pollLabGitHubActions(params: {
   failedStepName?: string;
   errorLogExcerpt?: string;
   lastError?: string;
+  steps?: Array<{ name: string; status: string; conclusion?: string | null }>;
 }> {
   const headers = await getAdminAuthHeaders();
   const sp = new URLSearchParams({
